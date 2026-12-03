@@ -1,0 +1,132 @@
+# بناء لعبة وبار (Godot 4) كملف IPA غير موقّع على مشغّل macOS.
+# Godot يصدّر مشروع Xcode فقط، ثم يُبنى بـ xcodebuild بدون توقيع، ويُوقَّع لاحقًا بأداة التثبيت الجانبي.
+# البناء من أي فرع يرفع الملف كأداة (artifact) فقط، والنشر كإصدار يتم من الفرع الرئيسي وحده.
+name: لعبة iOS (Godot)
+on:
+  push:
+    paths: ["game/**", "scripts/**", ".github/workflows/godot.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: godot-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  GODOT_VERSION: "4.7.2"
+jobs:
+  ipa:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: اختيار Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          xcodebuild -version
+      - name: ذاكرة Godot المؤقتة
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ~/godot
+          key: godot-${{ env.GODOT_VERSION }}-ios
+      - name: تنزيل Godot وقوالب iOS
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot && cd ~/godot
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+          curl -fsSL -o editor.zip "$base/Godot_v${GODOT_VERSION}-stable_macos.universal.zip"
+          unzip -q editor.zip && rm editor.zip
+          curl -fsSL -o t.tpz "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          unzip -q t.tpz "templates/ios.zip" "templates/version.txt" && rm t.tpz
+      - name: تثبيت القوالب
+        run: |
+          d="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$d" && cp ~/godot/templates/* "$d/"
+          ls -la "$d"
+      - name: فحص الموارد والنصوص
+        run: python3 tests/check_sources.py
+      - name: رقم الإصدار والبناء
+        id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            python3 scripts/next_version.py game/version.yml --commit
+          fi
+          VERSION=$(sed -n 's/^ *MARKETING_VERSION: *"\{0,1\}\([0-9.]*\)"\{0,1\}.*/\1/p' game/version.yml | head -1)
+          test -n "$VERSION"
+          BUILD=${{ github.run_number }}
+          # الرقمان يُكتبان في إعدادات المشروع (لشاشة "حول") وفي إعدادات التصدير
+          sed -i '' "s/^config\/version=.*/config\/version=\"$VERSION\"/" game/project.godot
+          sed -i '' "s/^config\/build=.*/config\/build=\"$BUILD\"/" game/project.godot
+          sed -i '' "s/^application\/short_version=.*/application\/short_version=\"$VERSION\"/" game/export_presets.cfg
+          sed -i '' "s/^application\/version=.*/application\/version=\"$BUILD\"/" game/export_presets.cfg
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION-b$BUILD" >> "$GITHUB_OUTPUT"
+          echo "الإصدار $VERSION، البناء $BUILD"
+      - name: تصدير مشروع Xcode من Godot
+        working-directory: game
+        run: |
+          G=~/godot/Godot.app/Contents/MacOS/Godot
+          "$G" --headless --import > import.log 2>&1 || true
+          mkdir -p build/ios
+          "$G" --headless --export-release "iOS" build/ios/Wabar.ipa 2>&1 | tee export.log
+          if grep -q "failed" export.log; then echo "::error::فشل تصدير Godot"; exit 1; fi
+          test -d build/ios/Wabar.xcodeproj
+      - name: البناء بدون توقيع
+        working-directory: game/build/ios
+        run: |
+          set -o pipefail
+          xcodebuild -project Wabar.xcodeproj -scheme Wabar -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath dd \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" \
+            build > build.log 2>&1 || {
+              echo "::error::فشل البناء. الأخطاء:"
+              grep -E "error:|fatal error|\*\* BUILD FAILED" build.log | head -100
+              tail -150 build.log
+              exit 1
+            }
+          tail -3 build.log
+          APP=$(find dd/Build/Products -name "Wabar.app" -maxdepth 2 | head -1)
+          test -n "$APP"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" -c "Print :CFBundleVersion" "$APP/Info.plist"
+          rm -rf Payload && mkdir Payload && cp -R "$APP" Payload/
+          zip -qry Wabar.ipa Payload
+          ls -la Wabar.ipa
+      - name: السجلات
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs
+          path: |
+            game/export.log
+            game/build/ios/build.log
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Wabar-ipa
+          path: game/build/ios/Wabar.ipa
+      - name: نشر الإصدار
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.ver.outputs.tag }}
+          VERSION: ${{ steps.ver.outputs.version }}
+          BUILD: ${{ steps.ver.outputs.build }}
+        run: |
+          cp game/build/ios/Wabar.ipa "Wabar-$VERSION-b$BUILD.ipa"
+          for i in 1 2 3 4 5; do
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release upload "$TAG" "Wabar-$VERSION-b$BUILD.ipa" --clobber && exit 0
+            elif gh release create "$TAG" "Wabar-$VERSION-b$BUILD.ipa" \
+                --target "${{ github.sha }}" \
+                --title "Wabar $VERSION (Build $BUILD)" \
+                --notes-file game/whatsnew.md \
+                --latest; then
+              exit 0
+            fi
+            echo "::warning::فشل النشر (المحاولة $i)، إعادة المحاولة بعد $((i * 20)) ثانية"
+            sleep $((i * 20))
+          done
+          echo "::error::تعذّر نشر الإصدار بعد 5 محاولات"
+          exit 1
