@@ -32,9 +32,14 @@ import glob
 code = open("game/scenes/walk3d.gd", encoding="utf-8").read()
 for name in re.findall(r'"((?:sand_step|cloth|lantern_clink|gust)_)\d', code):
     pass
-for name in re.findall(r'"([a-z_]+_\d|rifle_fire|rifle_empty|khanjar|bolt_open|bolt_close|round_in)"', code):
+for name in re.findall(r'"([a-z_]+_\d)"', code):
     if not os.path.exists("game/audio/%s.wav" % name):
         err.append("صوت مفقود: " + name)
+# لعبة نجاة: ما فيه أي سلاح باللعب
+for bad in ["rifle", "khanjar", "ammo", "reload()", "fire()", "toggle_aim"]:
+    for f in ["game/scenes/walk3d.gd", "game/ui/hud.gd"]:
+        if bad in open(f, encoding="utf-8").read():
+            err.append("بقايا سلاح (%s) في %s" % (bad, f))
 if err:
     sys.exit("\n".join(err))
 print("الفحص سليم")

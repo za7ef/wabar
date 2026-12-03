@@ -1,11 +1,9 @@
 extends CanvasLayer
-## أزرار اللمس: يسار/يمين تحت يسار الشاشة، والسلاح تحت يمينها.
+## أزرار اللمس: يسار/يمين تحت يسار الشاشة (لعبة نجاة: ما فيه أزرار سلاح).
 ## المواضع تُحسب من حجم الشاشة الفعلي ومن المنطقة الآمنة (الجزيرة الديناميكية وشريط الرجوع للرئيسية).
-## TouchScreenButton يدعم أكثر من إصبع بنفس الوقت (تمشي وتصوّب مع بعض).
 
 var world: Node
 var touch_dir := 0.0
-var _status: Label
 var _b := {}
 ## للاختبار على الكمبيوتر: هوامش آمنة مصطنعة بوحدات الشاشة (يسار، فوق، يمين، تحت)
 var debug_insets := Vector4.ZERO
@@ -63,38 +61,15 @@ func safe_rect() -> Rect2:
 func _ready() -> void:
 	_btn("left", "", 64, func(): touch_dir = -1.0, func(): if touch_dir < 0.0: touch_dir = 0.0, -1)
 	_btn("right", "", 64, func(): touch_dir = 1.0, func(): if touch_dir > 0.0: touch_dir = 0.0, 1)
-	_btn("aim", "صوّب", 52, func(): world.toggle_aim())
-	_btn("fire", "ارمِ", 62, func(): world.fire())
-	_btn("stab", "خنجر", 46, func(): world.stab())
-	_btn("reload", "لقّم", 42, func(): world.reload())
 	_btn("menu", "☰", 30, func(): get_tree().change_scene_to_file("res://main.tscn"))
-	_status = Label.new()
-	_status.size = Vector2(260, 40)
-	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_status.add_theme_font_size_override("font_size", 24)
-	_status.add_theme_color_override("font_color", Color(0.9, 0.85, 0.75))
-	_status.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-	_status.add_theme_constant_override("outline_size", 4)
-	add_child(_status)
 	get_viewport().size_changed.connect(layout)
 	layout()
 
 func layout() -> void:
 	var s := safe_rect()
 	var L := s.position.x + 24.0; var T := s.position.y + 18.0
-	var Rr := s.end.x - 24.0; var B := s.end.y - 18.0
+	var B := s.end.y - 18.0
 	_b["left"].position = Vector2(L, B - 128)
 	_b["right"].position = Vector2(L + 150, B - 128)
-	_b["fire"].position = Vector2(Rr - 124, B - 230)
-	_b["stab"].position = Vector2(Rr - 116, B - 92)
-	_b["aim"].position = Vector2(Rr - 270, B - 130)
-	_b["reload"].position = Vector2(Rr - 262, B - 250)
 	# ☰ بعيد عن الجزيرة الديناميكية (اللي تكون بجنب الشاشة بالعرضي)
 	_b["menu"].position = Vector2(L, T)
-	_status.position = Vector2(Rr - 260, T + 6)
-
-func update_status(ammo: int, state: String) -> void:
-	var s := "الرصاص: %d / ٥" % ammo
-	s = s.replace("0", "٠").replace("1", "١").replace("2", "٢").replace("3", "٣").replace("4", "٤").replace("5", "٥")
-	if state == "reload": s = "يلقّم…"
-	_status.text = s

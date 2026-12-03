@@ -12,6 +12,9 @@ uniform float y0 = 0.0;
 uniform float y1 = 1.8;
 uniform float zc = 0.0;
 uniform float xc = 0.0;
+// حركة ثانوية من النوابض في السكربت (بالمتر، بإحداثيات المجسّم)
+uniform vec3 swing_hem = vec3(0.0);
+uniform vec3 swing_tail = vec3(0.0);
 void vertex() {
 	float H = max(y1 - y0, 0.01);
 	float h = (VERTEX.y - y0) / H;
@@ -21,11 +24,15 @@ void vertex() {
 	float tail = smoothstep(0.72, 0.82, h) * smoothstep(0.95, 0.88, h) * smoothstep(0.0, 0.05 * H, zc - VERTEX.z);
 	// الأكمام: بعيد عن خط الوسط بمستوى الذراع
 	float sleeve = smoothstep(0.55, 0.62, h) * smoothstep(0.80, 0.72, h) * smoothstep(0.10 * H, 0.18 * H, abs(VERTEX.x - xc));
-	float m = hem * 0.16 + tail * 0.22 + sleeve * 0.05;
+	float m = hem * 0.26 + tail * 0.40 + sleeve * 0.07;
 	float s = length(push);
-	float wob = 0.7 + 0.3 * sin(TIME * (6.0 + 6.0 * s) + VERTEX.y * 16.0 / H + VERTEX.x * 11.0 / H);
+	// رفرفة: موجتين تمشي على القماش، أسرع وأقوى مع الريح
+	float ph = VERTEX.y * 16.0 / H + VERTEX.x * 11.0 / H;
+	float wob = 0.6 + 0.25 * sin(TIME * (6.0 + 7.0 * s) + ph) + 0.15 * sin(TIME * (13.0 + 9.0 * s) + ph * 2.3);
 	VERTEX += push * H * m * wob;
-	VERTEX.y += s * H * m * 0.25;   // القماش يرتفع شوي لما ينشد
+	VERTEX.y += s * H * m * 0.3;   // القماش يرتفع لما ينشد
+	// النوابض: الطرف يتأخر ويتأرجح، والذيل أقوى عند طرفه
+	VERTEX += (swing_hem * hem * 1.6 + swing_tail * tail * 1.8) * (H / 1.75);
 }
 void fragment() {
 	vec3 c = texture(albedo_tex, UV).rgb * tint.rgb;

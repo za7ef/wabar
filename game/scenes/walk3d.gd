@@ -19,18 +19,10 @@ var last_state := "walk"
 var _fp_tex: Texture2D
 var lan_flame: MeshInstance3D
 var lan_globe: MeshInstance3D
-var bolt_arm: Node3D
-var round_in_hand: Node3D
-var cyc_t := 0.0
-var snd_done := {}
 var gust_t := 6.0
-var reload_n := 5
-var reload_dur := 3.6
 var sky: MeshInstance3D
 var moon_spr: Sprite3D
 var moon_glow: Sprite3D
-var aim_w := 0.0
-var back_to := "walk"
 var yaw := 70.0
 var halo: Sprite3D
 var cam: Camera3D
@@ -50,26 +42,15 @@ var foot_down := {"LeftFoot": false, "RightFoot": false}
 var hand_bone := -1
 var blob: MeshInstance3D
 
-# ---- اللعب: الحركة والسلاح ----
-const STAB_TIME := 0.42
-const BOLT_TIME := 1.15
+# ---- اللعب: الحركة (لعبة نجاة: ما فيه سلاح) ----
+var play_ready := false
 var controlled := true      # false = معاينة تمشي لحالها
 var move_dir := 0.0
 var facing := 1.0
-var state := "walk"         # walk / aim / stab / reload
-var ammo := 5               # أم خمس: خمس طلقات
-var bolt_t := 0.0
-var stab_t := 0.0
-var reload_t := 0.0
-var recoil := 0.0
-var rifle: Node3D
-var khanjar: Node3D
-var muzzle_light: OmniLight3D
-var muzzle_flash: Sprite3D
+var state := "walk"
 var sfx := {}
 var step_i := 0
 var hud: CanvasLayer
-var ammo_label: Label
 
 func tex(p: String) -> Texture2D:
 	return load(p)
@@ -371,22 +352,10 @@ func _ik(up: String, fo: String, hn: String, target: Vector3, pole: Vector3, w: 
 
 func _pose_cautious(delta: float) -> void:
 	var sp := skel.find_bone("Spine01")
-	_rot_bone_global(sp, Quaternion(Vector3.RIGHT, deg_to_rad(6.0 - recoil * 7.0)))
+	_rot_bone_global(sp, Quaternion(Vector3.RIGHT, deg_to_rad(6.0)))
 	_rot_bone_global(skel.find_bone("neck"), Quaternion(Vector3.RIGHT, deg_to_rad(-4.0)))
 	var chest := skel.get_bone_global_pose(skel.find_bone("Spine")).origin
 	var rpole := Vector3(-0.6, -1.0, -0.2); var lpole := Vector3(0.6, -1.0, -0.2)
-	if aim_w > 0.0 and state != "stab":
-		var e := aim_w * aim_w * (3.0 - 2.0 * aim_w)
-		var fr := _rifle_frame(chest)
-		_ik("LeftArm", "LeftForeArm", "LeftHand", fr[1], lpole, e)
-		_ik("RightArm", "RightForeArm", "RightHand", _right_hand_target(chest, fr), rpole, e)
-		if e > 0.99: return
-	if state == "stab":
-		var k := stab_t / STAB_TIME          # ١ ← ٠
-		var thrust := sin((1.0 - k) * PI)    # يطلع ويرجع
-		_ik("RightArm", "RightForeArm", "RightHand", chest + Vector3(-6.0, -6.0, 14.0 + thrust * 44.0), rpole, 1.0)
-		_ik("LeftArm", "LeftForeArm", "LeftHand", chest + Vector3(26.0, -40.0, -14.0), lpole, 0.8)
-		return
 	# المشي: الفانوس مرفوع قدام الصدر يتبع الجسم بتأخير بسيط
 	var goal := Vector3(chest.x - 9.0, chest.y - 10.0, chest.z + 34.0)
 	if hold_t == Vector3.ZERO: hold_t = goal
@@ -439,9 +408,9 @@ func _toonify(n: Node) -> void:
 
 func _process(delta: float) -> void:
 	t += delta
-	if rifle == null:
+	if not play_ready:
 		_setup_play()
-	_update_combat(delta)
+	_update_play(delta)
 	if speed < 0.0:
 		speed = 1.375 * 0.8 * STRIDE_SPEED   # مقاسة: القدم المرتكزة تثبت بالأرض (فحص الانزلاق في tests/device_check.gd)
 	# رسم على اثنين: البطل يتحرك بلقطات ثابتة (STEP_FPS) والباقي بكامل الإطارات
@@ -465,10 +434,7 @@ func _process(delta: float) -> void:
 			_check_contacts(p0, anim.current_animation_position)
 		else:
 			anim.seek(0.0, true)
-		var aim_goal := 1.0 if state == "aim" or state == "reload" else 0.0
-		aim_w = move_toward(aim_w, aim_goal, dt / 0.28)
 		_pose_cautious(dt)
-		_place_weapons()
 	# الفانوس: بندول معلّق في اليد
 	hand_bone = skel.find_bone("RightHand" if (state == "walk" and facing > 0.0) else "LeftHand")
 	if hand_bone >= 0:
@@ -585,31 +551,9 @@ func _cyl(parent: Node3D, r: float, h: float, pos: Vector3, c: Color) -> void:
 	parent.add_child(m)
 
 func _setup_play() -> void:
-	# البندقية (أم خمس، مغلاق): الأصل عند قبضة اليد، والسبطانة باتجاه -Z
-	rifle = Node3D.new(); add_child(rifle)
-	var wood := Color(0.33, 0.2, 0.11); var steel := Color(0.16, 0.16, 0.17)
-	_box(rifle, Vector3(0.045, 0.11, 0.30), Vector3(0, -0.03, 0.2), wood)        # الأخمص
-	_box(rifle, Vector3(0.04, 0.06, 0.52), Vector3(0, -0.005, -0.27), wood)     # الخشب الأمامي
-	_cyl(rifle, 0.011, 0.78, Vector3(0, 0.025, -0.36), steel)                  # السبطانة
-	_box(rifle, Vector3(0.04, 0.045, 0.16), Vector3(0, 0.025, 0.0), steel)      # جسم المغلاق
-	bolt_arm = Node3D.new(); rifle.add_child(bolt_arm); bolt_arm.position = Vector3(0.0, 0.04, 0.03)
-	_box(bolt_arm, Vector3(0.07, 0.012, 0.012), Vector3(0.045, 0.0, 0.0), steel) # ذراع المغلاق
-	_box(bolt_arm, Vector3(0.022, 0.022, 0.022), Vector3(0.08, 0.0, 0.0), steel)
-	round_in_hand = Node3D.new(); add_child(round_in_hand); round_in_hand.visible = false
-	_box(round_in_hand, Vector3(0.011, 0.011, 0.07), Vector3.ZERO, Color(0.62, 0.48, 0.2))
-	muzzle_light = OmniLight3D.new(); muzzle_light.light_color = Color(1.0, 0.75, 0.4); muzzle_light.light_energy = 0.0
-	muzzle_light.omni_range = 9.0; muzzle_light.shadow_enabled = true; muzzle_light.position = Vector3(0, 0.03, -0.8)
-	rifle.add_child(muzzle_light)
-	muzzle_flash = Sprite3D.new(); muzzle_flash.texture = radial(64, 2.5); muzzle_flash.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	muzzle_flash.pixel_size = 0.5 / 64.0; muzzle_flash.shaded = false; muzzle_flash.modulate = Color(1.8, 1.3, 0.7, 0.0)
-	muzzle_flash.position = Vector3(0, 0.03, -0.85); rifle.add_child(muzzle_flash)
-	# الخنجر: نصل معقوف قصير ومقبض
-	khanjar = Node3D.new(); add_child(khanjar)
-	_box(khanjar, Vector3(0.03, 0.03, 0.11), Vector3(0, 0, 0.05), Color(0.25, 0.17, 0.1))
-	_box(khanjar, Vector3(0.008, 0.035, 0.19), Vector3(0, 0.01, -0.09), Color(0.62, 0.6, 0.58))
-	_box(khanjar, Vector3(0.008, 0.03, 0.07), Vector3(0, 0.04, -0.2), Color(0.62, 0.6, 0.58))
+	play_ready = true
 	# الأصوات
-	for n in ["rifle_fire", "rifle_empty", "khanjar", "sand_step_0", "sand_step_1", "sand_step_2", "sand_step_3", "sand_step_4", "sand_step_5", "cloth_0", "cloth_1", "cloth_2", "cloth_3", "lantern_clink_0", "lantern_clink_1", "lantern_clink_2", "lantern_clink_3", "bolt_open", "bolt_close", "round_in", "gust_0", "gust_1", "gust_2"]:
+	for n in ["sand_step_0", "sand_step_1", "sand_step_2", "sand_step_3", "sand_step_4", "sand_step_5", "cloth_0", "cloth_1", "cloth_2", "cloth_3", "lantern_clink_0", "lantern_clink_1", "lantern_clink_2", "lantern_clink_3", "gust_0", "gust_1", "gust_2"]:
 		var pl := AudioStreamPlayer.new(); pl.stream = load("res://audio/%s.wav" % n); add_child(pl); sfx[n] = pl
 	# الريح: طبقة طويلة (٧٦ ث) أطرافها ممزوجة فما يبان مكان التكرار، وهبّات منفردة عشوائية فوقها
 	amb = AudioStreamPlayer.new(); amb.stream = load("res://audio/wind_bed.wav"); amb.volume_db = -6.0; add_child(amb)
@@ -622,111 +566,19 @@ func _setup_play() -> void:
 	if controlled:
 		hud = load("res://ui/hud.gd").new(); add_child(hud)
 		hud.world = self
-	_place_weapons()
 
 func _bone_xf(n: String) -> Transform3D:
 	var xf := skel.global_transform * skel.get_bone_global_pose(skel.find_bone(n))
 	xf.basis = xf.basis.orthonormalized()
 	return xf
 
-func _place_weapons() -> void:
-	if rifle == null: return
-	var rh := _bone_xf("RightHand"); var lh := _bone_xf("LeftHand")
-	# على الظهر بالمائل
-	var sp := _bone_xf("Spine")
-	var back := -sp.basis.z
-	var b := sp.basis * Basis(Vector3.BACK, deg_to_rad(-35.0)) * Basis(Vector3.RIGHT, deg_to_rad(90.0))
-	var on_back := Transform3D(b, sp.origin + back * 0.17 + Vector3(0, -0.05, 0))
-	var chest := skel.get_bone_global_pose(skel.find_bone("Spine")).origin
-	var fr := _rifle_frame(chest)
-	var g := skel.global_transform * (fr[0] as Vector3); var fo := skel.global_transform * (fr[1] as Vector3)
-	var fwd := (fo - g).normalized()
-	var in_hands := Transform3D(Basis.looking_at(fwd, Vector3.UP).orthonormalized(), g + Vector3(0, 0.02, 0))
-	var e := aim_w * aim_w * (3.0 - 2.0 * aim_w)
-	rifle.global_transform = on_back.interpolate_with(in_hands, e)
-	_update_bolt_and_round()
-	if state == "stab":
-		var dirf := rh.basis.y.normalized()
-		var hf := hero.global_transform.basis.z.normalized()
-		khanjar.global_transform = Transform3D(Basis.looking_at(hf, Vector3.UP), rh.origin + hf * 0.05)
-	else:
-		var hp := _bone_xf("Hips")
-		khanjar.global_transform = Transform3D(hp.basis * Basis(Vector3.RIGHT, deg_to_rad(-70.0)), hp.origin + hp.basis.z * 0.14 + Vector3(0, -0.02, 0))
-
-func _unhandled_input(e: InputEvent) -> void:
-	if not controlled: return
-	if e is InputEventKey and e.pressed and not e.echo:
-		match e.keycode:
-			KEY_J: toggle_aim()
-			KEY_K: fire()
-			KEY_L: stab()
-			KEY_R: reload()
-
 func set_move(d: float) -> void:
 	move_dir = d
 
-func toggle_aim() -> void:
-	if state == "walk": state = "aim"
-	elif state == "aim": state = "walk"
-
-func fire() -> void:
-	if state != "aim" or aim_w < 0.95 or bolt_t > 0.0: return
-	if ammo <= 0:
-		sfx["rifle_empty"].play(); return
-	ammo -= 1
-	bolt_t = BOLT_TIME
-	recoil = 1.0
-	sfx["rifle_fire"].play()
-	cyc_t = CYCLE_LEN
-	snd_done.clear()
-	muzzle_light.light_energy = 9.0
-	muzzle_flash.modulate.a = 1.0
-	# غبار حيث تضرب الرصاصة الرمل قدام
-	var hit := Vector3(hero.position.x + facing * randf_range(6.0, 9.0), 0.02, hero.position.z)
-	_puff(hit, 40, 1.6)
-
-
-func stab() -> void:
-	if state == "stab" or state == "reload": return
-	state = "stab"; stab_t = STAB_TIME
-	sfx["khanjar"].play()
-
-func reload() -> void:
-	if ammo >= 5 or state == "stab" or state == "reload": return
-	back_to = state
-	reload_n = 5 - ammo
-	reload_dur = 1.0 + reload_n * ROUND_T + 1.05
-	reload_t = reload_dur
-	snd_done.clear()
-	state = "reload"
-
-func _update_combat(delta: float) -> void:
+func _update_play(delta: float) -> void:
 	if not controlled:
 		return
 	move_dir = Input.get_axis("ui_left", "ui_right") if hud == null or hud.touch_dir == 0.0 else hud.touch_dir
-	bolt_t = maxf(bolt_t - delta, 0.0)
-	recoil = move_toward(recoil, 0.0, delta * 5.0)
-	if muzzle_light:
-		muzzle_light.light_energy = move_toward(muzzle_light.light_energy, 0.0, delta * 120.0)
-		muzzle_flash.modulate.a = move_toward(muzzle_flash.modulate.a, 0.0, delta * 14.0)
-	if state == "stab":
-		stab_t -= delta
-		if stab_t <= 0.0: state = "walk"
-	if cyc_t > 0.0:
-		var k0 := CYCLE_LEN - cyc_t
-		if k0 >= 0.3 and not snd_done.has("co"): snd_done["co"] = true; sfx["bolt_open"].play()
-		if k0 >= 0.5 and not snd_done.has("cc"): snd_done["cc"] = true; sfx["bolt_close"].play()
-		cyc_t = maxf(cyc_t - delta, 0.0)
-	if state == "reload":
-		var k := _reload_k()
-		for ev in _reload_events():
-			var key := "r%.2f" % ev[0]
-			if k >= ev[0] and not snd_done.has(key):
-				snd_done[key] = true; sfx[ev[1]].play()
-		reload_t -= delta
-		if reload_t <= 0.0:
-			ammo = 5; state = back_to
-	if hud: hud.update_status(ammo, state)
 	_cloth_events()
 	# هبّة ريح أو فحيح رمل كل فترة عشوائية، بصوت وطبقة مختلفين
 	gust_t -= delta
@@ -821,97 +673,6 @@ func _build_lantern() -> void:
 	_lan_part(_cylm(0.066, 0.064, 0.008), Vector3(0, -0.286, 0), metal)
 
 
-# =================== المغلاق والتلقيم ===================
-# كل الأهداف بإحداثيات الهيكل (سم تقريبًا): +Z قدام، +Y فوق، −X يمين البطل.
-const CYCLE_LEN := 0.75
-const ROUND_T := 0.52
-
-func _reload_k() -> float:
-	return reload_dur - reload_t
-
-func _rifle_frame(chest: Vector3) -> Array:
-	## يرجّع [القبضة، الخشب الأمامي]: في التصويب على الكتف، وفي التلقيم منزّلة شوي ومائلة لتحت
-	var g_aim := chest + Vector3(-10.0, 2.0, 16.0 - recoil * 6.0)
-	var f_aim := chest + Vector3(-4.0, 0.0, 46.0 - recoil * 6.0)
-	var low := 0.0
-	if state == "reload":
-		var k := _reload_k()
-		low = smoothstep(0.0, 0.35, k) * (1.0 - smoothstep(reload_dur - 0.4, reload_dur, k))
-	var g_low := chest + Vector3(-9.0, -16.0, 18.0)
-	var f_low := chest + Vector3(-3.0, -24.0, 46.0)
-	return [g_aim.lerp(g_low, low), f_aim.lerp(f_low, low)]
-
-func _seq(k: float, keys: Array) -> Vector3:
-	## مسار بين نقاط مفتاحية [[زمن، نقطة]…] بتنعيم
-	for i in keys.size() - 1:
-		var a: Array = keys[i]; var b: Array = keys[i + 1]
-		if k <= b[0]:
-			var u := clampf((k - a[0]) / maxf(b[0] - a[0], 0.001), 0.0, 1.0)
-			u = u * u * (3.0 - 2.0 * u)
-			return (a[1] as Vector3).lerp(b[1], u)
-	return keys[-1][1]
-
-func _bolt_points(fr: Array) -> Dictionary:
-	var g: Vector3 = fr[0]; var f: Vector3 = fr[1]
-	var d := (f - g).normalized()
-	var side := Vector3(-1, 0, 0)
-	var handle := g + Vector3(0, 4.0, 0) + side * 7.0 + d * 3.0
-	return {"grip": g, "handle": handle, "lift": handle + Vector3(0, 6.0, 0) + side * 1.0,
-		"back": handle + Vector3(0, 6.0, 0) + side * 1.0 - d * 9.0, "port": g + d * 9.0 + Vector3(0, 7.0, 0)}
-
-func _right_hand_target(chest: Vector3, fr: Array) -> Vector3:
-	var p := _bolt_points(fr)
-	if state == "reload":
-		var belt := chest + Vector3(-6.0, -2.0, 9.0)
-		var keys := [[0.0, p.grip], [0.45, p.grip], [0.6, p.handle], [0.75, p.lift], [0.95, p.back]]
-		var tt := 1.0
-		for i in reload_n:
-			keys.append([tt + 0.1, belt]); keys.append([tt + 0.22, belt + Vector3(0, 2.0, 0)])
-			keys.append([tt + 0.42, p.port + Vector3(0, 4.0, 0)]); keys.append([tt + 0.5, p.port])
-			tt += ROUND_T
-		keys.append([tt + 0.12, p.back]); keys.append([tt + 0.32, p.lift]); keys.append([tt + 0.45, p.handle])
-		keys.append([tt + 0.6, p.grip])
-		return _seq(_reload_k(), keys)
-	if cyc_t > 0.0:
-		var k := CYCLE_LEN - cyc_t
-		return _seq(k, [[0.0, p.grip], [0.12, p.handle], [0.22, p.lift], [0.34, p.back], [0.46, p.lift], [0.56, p.handle], [0.7, p.grip]])
-	return p.grip
-
-func _reload_events() -> Array:
-	## [زمن، صوت] متزامنة مع الحركة فوق
-	var ev := [[0.9, "bolt_open"]]
-	var tt := 1.0
-	for i in reload_n:
-		ev.append([tt + 0.48, "round_in"]); tt += ROUND_T
-	ev.append([tt + 0.4, "bolt_close"])
-	return ev
-
-func _update_bolt_and_round() -> void:
-	if bolt_arm == null: return
-	# ذراع المغلاق: يرتفع ويرجع مع اليد
-	var open := 0.0
-	if state == "reload":
-		var k := _reload_k()
-		var tt := 1.0 + reload_n * ROUND_T
-		open = smoothstep(0.6, 0.95, k) * (1.0 - smoothstep(tt + 0.12, tt + 0.45, k))
-	elif cyc_t > 0.0:
-		var k := CYCLE_LEN - cyc_t
-		open = smoothstep(0.12, 0.34, k) * (1.0 - smoothstep(0.34, 0.56, k))
-	bolt_arm.position = Vector3(0.0, 0.04, 0.03 + open * 0.08)
-	bolt_arm.rotation_degrees = Vector3(0, 0, open * 80.0)
-	# الطلقة في اليد بين الحزام وفتحة التلقيم
-	var show := false
-	if state == "reload":
-		var k := _reload_k()
-		var tt := 1.0
-		for i in reload_n:
-			if k > tt + 0.18 and k < tt + 0.5: show = true
-			tt += ROUND_T
-	round_in_hand.visible = show
-	if show:
-		var rh := _bone_xf("RightHand")
-		round_in_hand.global_transform = Transform3D(rifle.global_transform.basis, rh.origin + Vector3(0, 0.03, 0))
-
 
 func footprint_tex() -> Texture2D:
 	## نقشة أثر قدم: كعب ومقدمة بيضاوية داكنة وحافة رمل مرتفعة أفتح
@@ -959,12 +720,10 @@ func _play_step() -> void:
 		_play_rand("lantern_clink_", 4, -19.0, -15.0, 0.9, 1.1)
 
 func _cloth_events() -> void:
-	## حفيف عند الالتفاف وبداية التصويب والتلقيم
+	## حفيف عند الالتفاف
 	var turning := absf(absf(yaw) - 70.0) > 1.0
 	if turning and not was_turning: _play_rand("cloth_", 4, -10.0, -7.0)
 	was_turning = turning
-	if state != last_state and (state == "aim" or state == "reload" or last_state == "aim"):
-		_play_rand("cloth_", 4, -11.0, -8.0)
 	last_state = state
 
 
@@ -1066,6 +825,9 @@ var WIND_X := 1.0          # اتجاه الريح الحالي (−1 يسار،
 var wind_goal_x := 1.0
 var wind_turn_t := 30.0
 var wind_vec := Vector3.ZERO  # متجه الريح الموحّد: اتجاه × قوة، يحرّك كل شي
+var prev_hips := Vector3.ZERO
+var cloth_hem := {"pos": Vector3.ZERO, "vel": Vector3.ZERO, "k": 38.0, "damp": 5.5, "wind": 0.9, "drag": 0.35, "lift": 0.25}
+var cloth_tail := {"pos": Vector3.ZERO, "vel": Vector3.ZERO, "k": 60.0, "damp": 4.0, "wind": 1.2, "drag": 0.45, "lift": 0.45}
 func _wind_setup() -> void:
 	wind_env = preload("res://audio/wind_env.gd").ENV
 	# مواد البطل: حدود الارتفاع لكل مجسّم
@@ -1163,9 +925,24 @@ func _update_wind(delta: float) -> void:
 	sand_mat.albedo_color.a = clampf((ws - 0.22) * 0.4, 0.0, 0.32)
 	dust_mat.albedo_color.a = clampf((ws - 0.22) * 0.14, 0.0, 0.12)
 	for pm in palm_mats: pm.set_shader_parameter("wind_amt", wind_vec.x)
+	# حركة ثانوية للقماش (بدل عظام القماش): نابضين مخمّدين، واحد لطرف الثوب والبشت وواحد لذيل الشماغ.
+	# يتأخرون عن حركة الورك (المشي والالتفاف)، وتدفعهم الريح والهبّات، فيرفّون ويرجعون بنعومة.
+	var hips := skel.global_transform * skel.get_bone_global_pose(skel.find_bone("Hips")).origin
+	var hv := (hips - prev_hips) / maxf(delta, 0.001) if t > 0.2 else Vector3.ZERO
+	prev_hips = hips
+	var gust_push := wind_vec * (1.0 + 0.6 * noise.get_noise_1d(t * 2.5 + 90.0))
+	for sp in [cloth_hem, cloth_tail]:
+		var goal_off: Vector3 = gust_push * sp.wind - hv * sp.drag
+		goal_off.y = absf(goal_off.x) * sp.lift
+		var acc: Vector3 = (goal_off - sp.pos) * sp.k - sp.vel * sp.damp
+		sp.vel += acc * delta
+		sp.pos += sp.vel * delta
 	for e in hero_mats:
 		var m: ShaderMaterial = e[0]; var mi: Node3D = e[1]
-		m.set_shader_parameter("push", mi.global_transform.basis.inverse() * cloth)
+		var inv: Basis = mi.global_transform.basis.inverse()
+		m.set_shader_parameter("push", inv * cloth)
+		m.set_shader_parameter("swing_hem", inv * cloth_hem.pos)
+		m.set_shader_parameter("swing_tail", inv * cloth_tail.pos)
 
 
 # =================== حشرات الليل ===================
