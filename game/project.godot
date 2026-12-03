@@ -1,7 +1,7 @@
 config_version=5
 [application]
 config/name="Wabar"
-config/version="0.5"
+config/version="0.6"
 config/build="0"
 config/icon="res://icon.png"
 run/main_scene="res://main.tscn"
