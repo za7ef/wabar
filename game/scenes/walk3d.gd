@@ -12,6 +12,7 @@ var lan_light: OmniLight3D
 var hero_light: OmniLight3D
 var foot_min := {}
 var hiss: AudioStreamPlayer
+var amb: AudioStreamPlayer
 var step_count := 0
 var was_turning := false
 var last_state := "walk"
@@ -219,6 +220,7 @@ void fragment(){
 	anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	anim.speed_scale = 0.8
 	speed *= 0.8
+	_find_contacts(a.length)
 	controlled = not OS.get_cmdline_user_args().has("--preview") and not OS.get_cmdline_args().has("--write-movie")
 	_toonify(hero)
 	_layer(hero)
@@ -453,7 +455,9 @@ func _process(delta: float) -> void:
 		if absf(yaw - goal_yaw) > 30.0: mv = 0.0
 		hero.position.x += speed * dt * mv
 		if mv != 0.0:
+			var p0 := anim.current_animation_position
 			anim.advance(dt)
+			_check_contacts(p0, anim.current_animation_position)
 		else:
 			anim.seek(0.0, true)
 		var aim_goal := 1.0 if state == "aim" or state == "reload" else 0.0
@@ -503,12 +507,7 @@ func _process(delta: float) -> void:
 		var bi := skel.find_bone(fb)
 		var fp := skel.global_transform * skel.get_bone_global_pose(bi).origin
 		foot_min[fb] = minf(float(foot_min.get(fb, 9.0)) + 0.0005, fp.y)
-		var down: bool = fp.y < foot_min[fb] + 0.035 and move_dir != 0.0 and state == "walk"
-		if down and not foot_down[fb] and t > 0.2:
-			_print_at(fp)
-			step_count += 1
-			_play_step()
-		foot_down[fb] = down
+		foot_down[fb] = fp.y < foot_min[fb] + 0.035
 	# الكاميرا تلحق بنعومة
 	var target := Vector3(hero.position.x + 0.9 * facing, 1.35, 9.8)
 	cam.position = cam.position.lerp(target, 1.0 - exp(-delta * 3.0))
@@ -603,7 +602,7 @@ func _setup_play() -> void:
 	for n in ["rifle_fire", "rifle_empty", "khanjar", "sand_step_0", "sand_step_1", "sand_step_2", "sand_step_3", "sand_step_4", "sand_step_5", "cloth_0", "cloth_1", "cloth_2", "cloth_3", "lantern_clink_0", "lantern_clink_1", "lantern_clink_2", "lantern_clink_3", "bolt_open", "bolt_close", "round_in", "gust_0", "gust_1", "gust_2"]:
 		var pl := AudioStreamPlayer.new(); pl.stream = load("res://audio/%s.wav" % n); add_child(pl); sfx[n] = pl
 	# الريح: طبقة طويلة (٧٦ ث) أطرافها ممزوجة فما يبان مكان التكرار، وهبّات منفردة عشوائية فوقها
-	var amb := AudioStreamPlayer.new(); amb.stream = load("res://audio/wind_bed.wav"); amb.volume_db = -14.0; add_child(amb)
+	amb = AudioStreamPlayer.new(); amb.stream = load("res://audio/wind_bed.wav"); amb.volume_db = -14.0; add_child(amb)
 	var ws := amb.stream as AudioStreamWAV
 	ws.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	ws.loop_begin = 0
@@ -945,10 +944,10 @@ func _play_rand(prefix: String, n: int, vol_lo: float, vol_hi: float, pitch_lo :
 
 func _play_step() -> void:
 	# خشخشة رمل لكل خطوة، وفوقها حفيف الثوب والبشت أخف
-	_play_rand("sand_step_", 6, -6.0, -2.0)
-	_play_rand("cloth_", 4, -18.0, -12.0, 0.85, 1.15)
+	_play_rand("sand_step_", 6, -13.0, -9.0, 0.92, 1.08)
+	_play_rand("cloth_", 4, -24.0, -19.0, 0.9, 1.1)
 	# طقطقة مقبض الفانوس مع بعض الخطوات
-	if randf() < 0.6: _play_rand("lantern_clink_", 4, -26.0, -19.0, 0.85, 1.2)
+	if randf() < 0.6: _play_rand("lantern_clink_", 4, -30.0, -24.0, 0.9, 1.1)
 
 func _cloth_events() -> void:
 	## حفيف عند الالتفاف وبداية التصويب والتلقيم
@@ -958,3 +957,46 @@ func _cloth_events() -> void:
 	if state != last_state and (state == "aim" or state == "reload" or last_state == "aim"):
 		_play_rand("cloth_", 4, -11.0, -8.0)
 	last_state = state
+
+
+# =================== لحظة ملامسة القدم للأرض ===================
+## نحسب من حركة المشي نفسها، مرة وحدة، اللحظة اللي توصل فيها كل قدم لأدنى نقطة وتثبت.
+## الصوت والأثر ينطلقان في نفس اللقطة (من لقطات 12 بالثانية) اللي تظهر فيها القدم على الأرض.
+var contacts: Array = []   # [[الوقت داخل الدورة, اسم العظمة], ...]
+func _find_contacts(length: float) -> void:
+	var N := 240
+	for fb in ["LeftFoot", "RightFoot"]:
+		var bi := skel.find_bone(fb)
+		var ys: Array[float] = []
+		for i in N:
+			anim.seek(length * i / N, true)
+			ys.append(skel.get_bone_global_pose(bi).origin.y)
+		var lo: float = ys.min(); var hi: float = ys.max()
+		var on := lo + (hi - lo) * 0.08
+		var off := lo + (hi - lo) * 0.3
+		for i in N:
+			var prev := ys[(i - 1 + N) % N]
+			# أول عيّنة تنزل فيها القدم لمستوى الأرض بعد ما كانت مرفوعة
+			if ys[i] <= on and prev > on:
+				var raised := false
+				for k in range(1, N / 2):
+					if ys[(i - k + N) % N] > off: raised = true; break
+				if raised: contacts.append([length * i / N, fb])
+	anim.seek(0.0, true)
+	contacts.sort_custom(func(x, y): return x[0] < y[0])
+	print("WABAR_CONTACTS ", contacts)
+
+func _check_contacts(p0: float, p1: float) -> void:
+	if state != "walk": return
+	var L := anim.current_animation_length
+	for c in contacts:
+		var ct: float = c[0]
+		var hit := (p0 < ct and ct <= p1) if p1 >= p0 else (ct > p0 or ct <= p1)
+		if hit:
+			var bi := skel.find_bone(c[1])
+			var fp := skel.global_transform * skel.get_bone_global_pose(bi).origin
+			_print_at(fp)
+			step_count += 1
+			step_times.append(t)
+			_play_step()
+var step_times: Array = []
