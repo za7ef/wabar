@@ -23,7 +23,7 @@ fr=V<(0.025+0.02*np.asarray(Image.fromarray((rng.random((1,S))*255).astype('uint
 alpha[fr & (rng.random((S,S))<0.55)]=0
 col[V<0.05]*=0.8
 Image.fromarray(np.dstack([col.clip(0,1)*255,alpha*255]).astype('uint8'),'RGBA').save('mishlah_tex.png')
-w2=wool(); cream=np.array([0.66,0.60,0.49])
+w2=wool(); cream=np.array([0.52,0.47,0.38])
 c2=cream*(0.85+0.3*w2[...,None])
 # حبكة خفيفة
 weave=(np.sin(U*S*1.3)*np.sin(V*S*1.3))[...,None]*0.03
