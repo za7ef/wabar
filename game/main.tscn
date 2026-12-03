@@ -1,0 +1,39 @@
+[gd_scene load_steps=7 format=3]
+[ext_resource type="Script" path="res://main.gd" id="1"]
+[ext_resource type="Texture2D" path="res://bg_ruins.jpg" id="2"]
+[ext_resource type="Texture2D" path="res://hero.png" id="3"]
+[sub_resource type="Gradient" id="gr0"]
+colors = PackedColorArray(1,1,1,1, 0,0,0,0)
+[sub_resource type="GradientTexture2D" id="g"]
+gradient = SubResource("gr0")
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(1, 0.5)
+width = 512
+height = 512
+[sub_resource type="Gradient" id="gr"]
+colors = PackedColorArray(1,1,1,1, 0,0,0,0)
+[sub_resource type="OccluderPolygon2D" id="o"]
+polygon = PackedVector2Array(700,300, 760,300, 760,560, 700,560)
+[node name="Main" type="Node2D"]
+script = ExtResource("1")
+[node name="Mod" type="CanvasModulate" parent="."]
+color = Color(0.22, 0.25, 0.34, 1)
+[node name="BG" type="Sprite2D" parent="."]
+texture = ExtResource("2")
+centered = false
+scale = Vector2(1.07, 1.07)
+[node name="Hero" type="Sprite2D" parent="."]
+texture = ExtResource("3")
+position = Vector2(500, 420)
+scale = Vector2(0.55, 0.55)
+[node name="Occ" type="LightOccluder2D" parent="."]
+occluder = SubResource("o")
+[node name="Light" type="PointLight2D" parent="."]
+color = Color(1, 0.7, 0.4, 1)
+energy = 1.6
+shadow_enabled = true
+shadow_filter = 2
+shadow_filter_smooth = 3.0
+texture = SubResource("g")
+texture_scale = 2.2
