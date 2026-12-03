@@ -207,7 +207,7 @@ void fragment(){
 	hero_y = lo0 - _lowest_foot(a.length)
 	hero.position.y = hero_y
 	_find_contacts(a.length)
-	#MEASURE
+	if speed < 0.0: speed = _measure_plant_speed(a.length) * anim.speed_scale
 	controlled = not OS.get_cmdline_user_args().has("--preview") and not OS.get_cmdline_args().has("--write-movie")
 	_toonify(hero)
 	_wind_setup()
@@ -432,7 +432,7 @@ func _strip_root_motion(a: Animation) -> float:
 				var tt := a.track_get_key_time(tr, i) / a.length
 				var v: Vector3 = a.track_get_key_value(tr, i)
 				a.track_set_key_value(tr, i, v - hor * tt)
-			return -1.0 if hor.length() <= 0.05 * CM else hor.length() / a.length
+			return -1.0 if hor.length() <= 5.0 * CM else hor.length() / a.length
 	return -1.0
 
 func _toonify(n: Node) -> void:
@@ -444,6 +444,7 @@ func _toonify(n: Node) -> void:
 			sm.shader = load("res://fx/toon.gdshader")
 			if src is StandardMaterial3D:
 				sm.set_shader_parameter("albedo_tex", src.albedo_texture)
+			sm.set_shader_parameter("flutter", 0.25 if mi.name in ["Mishlah", "Shmagh", "ThobeHem"] else 0.0)
 			var ol := ShaderMaterial.new()
 			ol.shader = load("res://fx/outline.gdshader")
 			sm.next_pass = ol
@@ -523,11 +524,13 @@ func _process(delta: float) -> void:
 	(lan_globe.material_override as StandardMaterial3D).emission_energy_multiplier = 0.35 * amt
 	# ظل التلامس وأثر الأقدام
 	blob.global_position = Vector3(hero.global_position.x, 0.005, hero.global_position.z)
+	# القدم المرتكزة: الأوطى من الثنتين (أو قريبة منها جدًا)؛ رفعة القدم بهذا المشي قليلة فالعتبة الثابتة ما تنفع
+	var fy := {}
 	for fb in ["LeftFoot", "RightFoot"]:
-		var bi := skel.find_bone(fb)
-		var fp := skel.global_transform * skel.get_bone_global_pose(bi).origin
-		foot_min[fb] = minf(float(foot_min.get(fb, 9.0)) + 0.0005, fp.y)
-		foot_down[fb] = fp.y < foot_min[fb] + 0.035
+		fy[fb] = (skel.global_transform * skel.get_bone_global_pose(skel.find_bone(fb)).origin).y
+	for fb in ["LeftFoot", "RightFoot"]:
+		var other: String = "RightFoot" if fb == "LeftFoot" else "LeftFoot"
+		foot_down[fb] = float(fy[fb]) <= float(fy[other]) + 0.005
 	# الكاميرا تلحق بنعومة
 	var target := Vector3(hero.position.x + 0.9 * facing, 1.35, 9.8)
 	cam.position = cam.position.lerp(target, 1.0 - exp(-delta * 3.0))
@@ -795,24 +798,17 @@ func _measure_plant_speed(length: float) -> float:
 	return tot / (length) if cnt > 0 else 1.1
 
 func _find_contacts(length: float) -> void:
+	## القدم تلمس الأرض لحظة ما تصير هي الأوطى من الثنتين
 	var N := 240
-	for fb in ["LeftFoot", "RightFoot"]:
-		var bi := skel.find_bone(fb)
-		var ys: Array[float] = []
-		for i in N:
-			anim.seek(length * i / N, true)
-			ys.append(skel.get_bone_global_pose(bi).origin.y)
-		var lo: float = ys.min(); var hi: float = ys.max()
-		var on := lo + (hi - lo) * 0.08
-		var off := lo + (hi - lo) * 0.3
-		for i in N:
-			var prev := ys[(i - 1 + N) % N]
-			# أول عيّنة تنزل فيها القدم لمستوى الأرض بعد ما كانت مرفوعة
-			if ys[i] <= on and prev > on:
-				var raised := false
-				for k in range(1, N / 2):
-					if ys[(i - k + N) % N] > off: raised = true; break
-				if raised: contacts.append([length * i / N, fb])
+	var yl: Array[float] = []; var yr: Array[float] = []
+	for i in N:
+		anim.seek(length * i / N, true)
+		yl.append(skel.get_bone_global_pose(skel.find_bone("LeftFoot")).origin.y)
+		yr.append(skel.get_bone_global_pose(skel.find_bone("RightFoot")).origin.y)
+	for i in N:
+		var j := (i - 1 + N) % N
+		if yl[i] <= yr[i] and yl[j] > yr[j]: contacts.append([length * i / N, "LeftFoot"])
+		if yr[i] < yl[i] and yr[j] >= yl[j]: contacts.append([length * i / N, "RightFoot"])
 	anim.seek(0.0, true)
 	contacts.sort_custom(func(x, y): return x[0] < y[0])
 	print("WABAR_CONTACTS ", contacts)
@@ -1011,6 +1007,68 @@ func _update_wind(delta: float) -> void:
 		m.set_shader_parameter("push", inv * cloth)
 		m.set_shader_parameter("swing_hem", inv * cloth_hem.pos)
 		m.set_shader_parameter("swing_tail", inv * cloth_tail.pos)
+	_cloth_bones(delta, gust_push, hv, walk_v)
+
+
+# =================== عظام القماش ===================
+## سلاسل عظام في المشلح (١٢) وطرف الثوب (١٠) وذيل الشماغ (٥). كل سلسلة نابض مخمّد:
+## الريح والهبّات تدفعها، وتتأخر عن حركة الورك، وتتمايل مع الخطوات، ورفرفة خفيفة فوقها.
+var cl_chains: Array = []
+func _cloth_bones_setup() -> void:
+	var groups := {}
+	for b in skel.get_bone_count():
+		var n := skel.get_bone_name(b)
+		if not n.begins_with("cl"): continue
+		var key := n.split("_")[0]
+		if not groups.has(key): groups[key] = []
+		groups[key].append(b)
+	for key in groups:
+		var bs: Array = groups[key]
+		bs.sort_custom(func(a, b): return skel.get_bone_name(a) < skel.get_bone_name(b))
+		var kind: String = key.substr(2, 1)
+		var c := {"bones": bs, "rest": bs.map(func(b): return skel.get_bone_pose_rotation(b)),
+			"pos": Vector3.ZERO, "vel": Vector3.ZERO, "seed": float(cl_chains.size()) * 37.0, "kind": kind}
+		match kind:
+			"M": c.merge({"k": 26.0, "damp": 4.0, "gain": 0.75, "drag": 0.35, "w": [0.35, 0.35, 0.4], "lift": 0.15})
+			"T": c.merge({"k": 40.0, "damp": 5.0, "gain": 0.3, "drag": 0.2, "w": [0.35, 0.4], "lift": 0.05})
+			_: c.merge({"k": 20.0, "damp": 3.2, "gain": 1.1, "drag": 0.45, "w": [0.5, 0.6], "lift": 0.6})
+		cl_chains.append(c)
+
+func _cloth_bones(delta: float, gust: Vector3, hv: Vector3, walk_v: float) -> void:
+	if cl_chains.is_empty():
+		_cloth_bones_setup()
+		if cl_chains.is_empty(): return
+	var sk_inv := skel.global_transform.basis.orthonormalized().inverse()
+	var ph := 0.0
+	if absf(walk_v) > 0.01 and anim.current_animation_length > 0.0:
+		ph = anim.current_animation_position / anim.current_animation_length * TAU * 2.0
+	for c in cl_chains:
+		var sd: float = c.seed
+		var goal: Vector3 = gust * c.gain * (1.0 + 0.5 * noise.get_noise_1d(t * 2.0 + sd)) - hv * c.drag
+		# رفرفة: اهتزاز سريع يزيد مع الريح
+		var fl := absf(gust.x)
+		goal += Vector3(noise.get_noise_1d(t * 7.0 + sd + 11.0) * 0.35, 0.0, noise.get_noise_1d(t * 6.0 + sd + 51.0) * 0.45) * fl * c.gain
+		# تمايل الخطوات
+		if ph != 0.0:
+			goal += Vector3(sin(ph + sd) * 0.10, 0.0, cos(ph + sd * 0.5) * 0.08) * c.gain
+		goal.y = absf(goal.x) * c.lift
+		var acc: Vector3 = (goal - c.pos) * c.k - c.vel * c.damp
+		c.vel += acc * delta
+		c.pos += c.vel * delta
+		var off: Vector3 = sk_inv * c.pos
+		var bs: Array = c.bones
+		for i in bs.size():
+			skel.set_bone_pose_rotation(bs[i], c.rest[i])
+		for i in bs.size():
+			var b: int = bs[i]
+			var gp := skel.get_bone_global_pose(b)
+			var dir := gp.basis.y.normalized()
+			var o := off - dir * off.dot(dir)
+			var L := o.length()
+			if L < 0.0005: continue
+			var ang := atan(L * float(c.w[mini(i, c.w.size() - 1)]) * 2.2)
+			gp.basis = (Basis(dir.cross(o).normalized(), ang) * gp.basis).orthonormalized()
+			skel.set_bone_global_pose(b, gp)
 
 
 # =================== حشرات الليل ===================

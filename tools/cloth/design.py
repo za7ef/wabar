@@ -96,8 +96,33 @@ cls=np.load('cls.npy'); me=body.data; N=len(me.polygons)
 img=[n.image for n in me.materials[0].node_tree.nodes if n.type=='TEX_IMAGE'][0]
 img2=bpy.data.images.load('/tmp/quest/agent/cloth/body_tex.png'); [n for n in me.materials[0].node_tree.nodes if n.type=='TEX_IMAGE'][0].image=img2
 exec(open('shrink.py').read())
+# ---------------- طرف الثوب: تنورة واسعة كاملة الدوران
+NT2,NZ2=96,30; z0s,z1s=0.12,0.58
+verts=[];uvs=[];grid={}
+for j in range(NZ2+1):
+    v=j/NZ2; z=z0s+(z1s-z0s)*v
+    for i in range(NT2+1):
+        u=i/NT2; th=2*math.pi*u
+        dirv=Vector((math.sin(th),-math.cos(th),0)); c=Vector((AX.x,AX.y,z))
+        d_=(c-(c+dirv*1.2)).normalized(); h=bvh_b.ray_cast(c+dirv*1.2,d_,1.2)[0]
+        r=max((h-c).length if h else 0.15,0.12)
+        p=c+dirv*(r+0.012)
+        if j==0: p.z-=rng.uniform(0,0.02)
+        grid[(i,j)]=len(verts); verts.append(p); uvs.append((u,v))
+faces=[(grid[(i,j)],grid[(i+1,j)],grid[(i+1,j+1)],grid[(i,j+1)]) for j in range(NZ2) for i in range(NT2)]
+skirt=mkobj('ThobeHem',verts,faces,uvs)
+setmat(skirt,'thobe_tex.png')
+# الأوجه تطالع لبرا
+for ob,cen in ((mish,None),(shm,C),(skirt,None)):
+    me_=ob.data; flip=0
+    for p in me_.polygons:
+        cc=p.center; ax=Vector((AX.x,AX.y,cc.z)) if cen is None else cen
+        if p.normal.dot(cc-ax)<0: flip+=1
+    if flip>len(me_.polygons)/2: 
+        for p in me_.polygons: p.flip()
+    me_.update()
 # ---------------- الأوزان: من النسخة الأصلية (نفس حركة المشلح المطبوع)
-for ob in (mish,shm):
+for ob in (mish,shm,skirt):
     for g in src.vertex_groups: ob.vertex_groups.new(name=g.name)
     dt=ob.modifiers.new('dt','DATA_TRANSFER'); dt.object=src; dt.use_vert_data=True
     dt.data_types_verts={'VGROUP_WEIGHTS'}; dt.vert_mapping='POLYINTERP_NEAREST'
@@ -106,5 +131,6 @@ for ob in (mish,shm):
     ob.parent=arm; ob.matrix_parent_inverse=arm.matrix_world.inverted()
     a=ob.modifiers.new('Armature','ARMATURE'); a.object=arm
 bpy.data.objects.remove(src)
+exec(open('bones.py').read())
 bpy.ops.export_scene.gltf(filepath='/tmp/quest/agent/cloth/pieces2.glb',export_format='GLB',export_animations=True)
 print('DONE',len(mish.data.vertices),len(shm.data.vertices))

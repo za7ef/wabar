@@ -14,6 +14,9 @@ for i,r in enumerate(res):
     l,d,lum,z=r[0],r[1],r[2],r[3]
     if l in (0,3,5) or (l==1 and lum<0.2): cls[i]=1
     if l==2 and z<1.66: cls[i]=2
+    x=r[4]
+    sash=0.88<z<1.10 and abs(x)<0.22
+    if cls[i]==0 and lum<0.24 and 0.10<z<1.42 and not sash and l not in (8,9,11): cls[i]=1
 # جيران الأوجه
 bm=bmesh.new(); bm.from_mesh(me); bm.faces.ensure_lookup_table()
 nb=[[g.index for e in f.edges for g in e.link_faces if g.index!=f.index] for f in bm.faces]
@@ -33,7 +36,7 @@ for i in range(N):
         a=st.pop();comp.append(a)
         for b in nb[a]:
             if not seen[b] and cls[b]==cls[i]: seen[b]=True;st.append(b)
-    if len(comp)<60:
+    if len(comp)<25:
         for a in comp: cls[a]=0
 print('counts',np.bincount(cls))
 np.save('cls.npy',cls)
