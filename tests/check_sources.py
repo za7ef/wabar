@@ -1,8 +1,31 @@
 #!/usr/bin/env python3
-"""فحص سريع قبل البناء: وجود ملفات مشروع Godot الأساسية."""
-import os, sys
-need = ["game/project.godot", "game/export_presets.cfg", "game/version.yml", "game/whatsnew.md"]
-miss = [p for p in need if not os.path.exists(p)]
-if miss:
-    sys.exit("ملفات ناقصة: " + ", ".join(miss))
+"""فحص سريع قبل البناء: ملفات المشروع الأساسية، وتطابق رقم الإصدار، وسلامة النصوص."""
+import os, re, sys
+err = []
+need = ["game/project.godot", "game/export_presets.cfg", "game/version.yml", "game/whatsnew.md",
+        "game/main.tscn", "game/ui/menu.gd", "game/ui/texts.gd", "game/ui/hud.gd",
+        "game/scenes/walk3d.tscn", "game/scenes/walk3d.gd", "game/fonts/NotoNaskhArabic.ttf", "game/fonts/OFL.txt"]
+err += ["ملف ناقص: " + p for p in need if not os.path.exists(p)]
+proj = open("game/project.godot", encoding="utf-8").read() if os.path.exists("game/project.godot") else ""
+ver = re.search(r'MARKETING_VERSION:\s*"?([0-9.]+)', open("game/version.yml", encoding="utf-8").read())
+pv = re.search(r'config/version="([0-9.]+)"', proj)
+if not ver or not pv or ver.group(1) != pv.group(1):
+    err.append("رقم الإصدار في version.yml لا يطابق project.godot")
+if 'run/main_scene="res://main.tscn"' not in proj:
+    err.append("المشهد الرئيسي ليس القائمة")
+# محارف اتجاه النص المخفية تكسر تحليل GDScript
+for d, _, fs in os.walk("game"):
+    for f in fs:
+        if f.endswith(".gd"):
+            t = open(os.path.join(d, f), encoding="utf-8").read()
+            if re.search("[\u200e\u200f\u202a-\u202e\u2066-\u2069]", t):
+                err.append("محرف اتجاه مخفي في " + os.path.join(d, f))
+# لا معلومات شخصية غير رابط GitHub
+for d, _, fs in os.walk("game/ui"):
+    for f in fs:
+        t = open(os.path.join(d, f), encoding="utf-8").read()
+        if re.search(r"@[a-z0-9.-]+\.(com|net|org)", t):
+            err.append("بريد إلكتروني في " + f)
+if err:
+    sys.exit("\n".join(err))
 print("الفحص سليم")
