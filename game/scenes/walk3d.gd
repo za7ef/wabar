@@ -207,6 +207,7 @@ void fragment(){
 	hero_y = lo0 - _lowest_foot(a.length)
 	hero.position.y = hero_y
 	_find_contacts(a.length)
+	#MEASURE
 	controlled = not OS.get_cmdline_user_args().has("--preview") and not OS.get_cmdline_args().has("--write-movie")
 	_toonify(hero)
 	_wind_setup()
@@ -334,7 +335,7 @@ func _aim_bone(b: int, child: int, to: Vector3, w := 1.0) -> void:
 	var cur := (skel.get_bone_global_pose(child).origin - gp.origin).normalized()
 	var want := (to - gp.origin).normalized()
 	if cur.dot(want) > 0.9999: return
-	gp.basis = Basis(Quaternion.IDENTITY.slerp(Quaternion(cur, want), w)) * gp.basis
+	gp.basis = (Basis(Quaternion.IDENTITY.slerp(Quaternion(cur, want), w)) * gp.basis).orthonormalized()
 	skel.set_bone_global_pose(b, gp)
 
 func _ik(up: String, fo: String, hn: String, target: Vector3, pole: Vector3, w: float) -> void:
@@ -397,7 +398,7 @@ func _grip_lantern(side: String) -> void:
 			if b < 0: continue
 			if c < 0:
 				var gp := skel.get_bone_global_pose(b)
-				gp.basis = Basis(across.normalized(), deg_to_rad(65.0) * grip_sign) * gp.basis
+				gp.basis = (Basis(across.normalized(), deg_to_rad(65.0) * grip_sign) * gp.basis).orthonormalized()
 				skel.set_bone_global_pose(b, gp); continue
 			var o := skel.get_bone_global_pose(b).origin
 			var d := (skel.get_bone_global_pose(c).origin - o)
@@ -774,6 +775,25 @@ func _cloth_events() -> void:
 ## نحسب من حركة المشي نفسها، مرة وحدة، اللحظة اللي توصل فيها كل قدم لأدنى نقطة وتثبت.
 ## الصوت والأثر ينطلقان في نفس اللقطة (من لقطات 12 بالثانية) اللي تظهر فيها القدم على الأرض.
 var contacts: Array = []   # [[الوقت داخل الدورة, اسم العظمة], ...]
+## سرعة القدم المرتكزة للخلف في المقطع (م/ث): لو الشخصية تمشي بنفس السرعة، القدم تثبت بالأرض
+func _measure_plant_speed(length: float) -> float:
+	var N := 240; var tot := 0.0; var cnt := 0
+	var prev := {}
+	for i in N + 1:
+		anim.seek(length * i / N, true)
+		var low := ""; var ly := 99.0
+		var pos := {}
+		for fb in ["LeftFoot", "RightFoot"]:
+			var p := skel.global_transform * skel.get_bone_global_pose(skel.find_bone(fb)).origin
+			pos[fb] = p
+			if p.y < ly: ly = p.y; low = fb
+		if i > 0 and prev.has(low):
+			var d: Vector3 = pos[low] - prev[low]; d.y = 0.0
+			tot += d.length(); cnt += 1
+		prev = pos
+	anim.seek(0.0, true)
+	return tot / (length) if cnt > 0 else 1.1
+
 func _find_contacts(length: float) -> void:
 	var N := 240
 	for fb in ["LeftFoot", "RightFoot"]:
