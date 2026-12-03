@@ -6,19 +6,26 @@ uniform vec4 tint : source_color = vec4(1.0);
 uniform float bands = 3.0;
 uniform vec3 rim_color : source_color = vec3(0.7, 0.7, 0.75);
 uniform float rim_amount = 0.2;
-// الريح: رفرفة طرف الثوب والبشت وذيل الشماغ
-uniform float wind_amt = 0.0;
-uniform vec3 wind_dir = vec3(1.0, 0.0, 0.0);   // اتجاه الريح بإحداثيات المجسّم
+// الريح: متجه واحد (اتجاه × قوة) بإحداثيات المجسّم، فيه الريح ناقص سرعة المشي
+uniform vec3 push = vec3(0.0);
 uniform float y0 = 0.0;
 uniform float y1 = 1.8;
 uniform float zc = 0.0;
+uniform float xc = 0.0;
 void vertex() {
 	float H = max(y1 - y0, 0.01);
 	float h = (VERTEX.y - y0) / H;
-	float hem = smoothstep(0.42, 0.12, h) * smoothstep(0.03, 0.10, h);
-	float tail = smoothstep(0.74, 0.84, h) * smoothstep(0.94, 0.88, h) * smoothstep(0.0, 0.06 * H, zc - VERTEX.z);
-	float wob = 0.55 + 0.45 * sin(TIME * 9.0 + VERTEX.y * 14.0 / H + VERTEX.x * 9.0 / H);
-	VERTEX += wind_dir * wind_amt * H * (hem * 0.022 + tail * 0.03) * wob;
+	// طرف الثوب والبشت: يزيد كل ما نزلنا لتحت
+	float hem = smoothstep(0.45, 0.10, h) * smoothstep(0.03, 0.09, h);
+	// ذيل الشماغ: خلف الرقبة
+	float tail = smoothstep(0.72, 0.82, h) * smoothstep(0.95, 0.88, h) * smoothstep(0.0, 0.05 * H, zc - VERTEX.z);
+	// الأكمام: بعيد عن خط الوسط بمستوى الذراع
+	float sleeve = smoothstep(0.55, 0.62, h) * smoothstep(0.80, 0.72, h) * smoothstep(0.10 * H, 0.18 * H, abs(VERTEX.x - xc));
+	float m = hem * 0.16 + tail * 0.22 + sleeve * 0.05;
+	float s = length(push);
+	float wob = 0.7 + 0.3 * sin(TIME * (6.0 + 6.0 * s) + VERTEX.y * 16.0 / H + VERTEX.x * 11.0 / H);
+	VERTEX += push * H * m * wob;
+	VERTEX.y += s * H * m * 0.25;   // القماش يرتفع شوي لما ينشد
 }
 void fragment() {
 	vec3 c = texture(albedo_tex, UV).rgb * tint.rgb;

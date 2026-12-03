@@ -480,7 +480,7 @@ func _process(delta: float) -> void:
 		prev_hand = hp; prev_hv = v
 		var L := 0.22
 		var aa: float = -(9.8 / L) * sin(lan_ang) - (acc.x / L) * cos(lan_ang) * 0.12 - lan_vel * 6.0
-		aa += wind * WIND_X * (5.0 + 3.0 * noise.get_noise_1d(t * 3.0 + 400.0))   # دفعة الريح على الفانوس
+		aa += wind_vec.x * (6.0 + 4.0 * noise.get_noise_1d(t * 3.0 + 400.0))   # دفعة الريح على الفانوس
 		lan_vel += clampf(aa, -80.0, 80.0) * delta
 		lan_ang = clampf(lan_ang + lan_vel * delta, -0.7, 0.7)
 		lantern.global_position = hp
@@ -507,8 +507,9 @@ func _process(delta: float) -> void:
 	if hiss: hiss.volume_db = -31.0 + f * 5.0 - gutter * 10.0
 	lan_flame.scale = Vector3(1.0, 1.0 + f * 0.25 - wind * 0.15, 1.0) * (0.85 + amt * 0.15)
 	# اللهب ينحني مع الريح ويرجف أكثر في الهبّات
-	lan_flame.rotation.z = -lantern.rotation.z - WIND_X * wind * (0.35 + 0.25 * noise.get_noise_1d(t * 14.0 + 7.0))
+	lan_flame.rotation.z = -lantern.rotation.z - wind_vec.x * (0.35 + 0.25 * noise.get_noise_1d(t * 14.0 + 7.0))
 	_update_wind(delta)
+	_update_crickets(delta)
 	(lan_globe.material_override as StandardMaterial3D).emission_energy_multiplier = 0.35 * amt
 	# ظل التلامس وأثر الأقدام
 	blob.global_position = Vector3(hero.global_position.x, 0.005, hero.global_position.z)
@@ -1061,7 +1062,10 @@ func _lowest_foot(length: float) -> float:
 # =================== الريح المرئية ===================
 ## قوة الريح (0..~1.4) تُقرأ من غلاف صوت الريح نفسه في موضع التشغيل الحالي، وتزيد مع كل هبّة مسموعة،
 ## فكل ما يتحرك على الشاشة يتبع ما يُسمع.
-const WIND_X := 1.0   # الريح تهب من اليسار لليمين
+var WIND_X := 1.0          # اتجاه الريح الحالي (−1 يسار، +1 يمين)، يتغير ببطء
+var wind_goal_x := 1.0
+var wind_turn_t := 30.0
+var wind_vec := Vector3.ZERO  # متجه الريح الموحّد: اتجاه × قوة، يحرّك كل شي
 func _wind_setup() -> void:
 	wind_env = preload("res://audio/wind_env.gd").ENV
 	# مواد البطل: حدود الارتفاع لكل مجسّم
@@ -1071,7 +1075,7 @@ func _wind_setup() -> void:
 			var m = (mi as MeshInstance3D).get_surface_override_material(si)
 			if m is ShaderMaterial:
 				m.set_shader_parameter("y0", bb.position.y); m.set_shader_parameter("y1", bb.end.y)
-				m.set_shader_parameter("zc", bb.get_center().z)
+				m.set_shader_parameter("zc", bb.get_center().z); m.set_shader_parameter("xc", bb.get_center().x)
 				hero_mats.append([m, mi])
 	# خطوط رمل تجري على الأرض
 	sand_fx = CPUParticles3D.new(); add_child(sand_fx)
@@ -1110,7 +1114,7 @@ void vertex() {
 	VERTEX.x += k * sway * 0.35;
 	VERTEX.y -= k * abs(sway) * 0.05;
 	float fr = smoothstep(0.55, 0.0, UV.y);
-	VERTEX.y += fr * sin(TIME * 7.0 + UV.x * 9.0 + seed) * 0.025 * (0.3 + wind_amt);
+	VERTEX.y += fr * sin(TIME * 7.0 + UV.x * 9.0 + seed) * 0.025 * (0.3 + abs(wind_amt));
 }
 void fragment() {
 	vec4 c = texture(tex, UV);
@@ -1136,15 +1140,59 @@ func _update_wind(delta: float) -> void:
 	if u >= 0.0 and u <= 1.0: g = pow(sin(PI * u), 1.5) * gust_gain
 	var goal := 0.2 + 0.45 * base + 0.9 * g
 	wind = lerpf(wind, goal, 1.0 - exp(-delta * 3.0))
+	# تغيّر اتجاه الريح أحيانًا وببطء (يمر بالهدوء قبل ما ينقلب)
+	wind_turn_t -= delta
+	if wind_turn_t <= 0.0:
+		wind_turn_t = randf_range(25.0, 50.0)
+		wind_goal_x = -wind_goal_x if randf() < 0.6 else wind_goal_x * randf_range(0.6, 1.0)
+	WIND_X = move_toward(WIND_X, wind_goal_x, delta * 0.15)
+	wind_vec = Vector3(WIND_X * wind, 0.0, 0.0)
+	var walk_v := 0.0
+	if state == "walk" and controlled: walk_v = move_dir * speed
+	elif not controlled: walk_v = facing * speed
+	# القماش: الريح + سحب المشي (يتأخر عكس اتجاه الحركة)
+	var cloth := wind_vec * 1.3 - Vector3(walk_v * 0.55, 0.0, 0.0)
+	sand_fx.direction = Vector3(signf(WIND_X) if absf(WIND_X) > 0.05 else 1.0, 0.05, 0)
+	dust_fx.direction = Vector3(sand_fx.direction.x, 0.15, 0)
 	var cx := cam.position.x
-	sand_fx.position = Vector3(cx - 2.0 * WIND_X, 0.06, 0.6)
-	dust_fx.position = Vector3(cx - 2.0 * WIND_X, 1.0, 1.0)
-	sand_fx.speed_scale = 0.7 + wind * 0.8
-	dust_fx.speed_scale = 0.6 + wind * 0.6
-	sand_mat.albedo_color.a = clampf((wind - 0.25) * 0.4, 0.0, 0.32)
-	dust_mat.albedo_color.a = clampf((wind - 0.25) * 0.14, 0.0, 0.12)
-	for pm in palm_mats: pm.set_shader_parameter("wind_amt", wind)
+	var ws := absf(wind_vec.x)
+	sand_fx.position = Vector3(cx - 2.0 * sand_fx.direction.x, 0.06, 0.6)
+	dust_fx.position = Vector3(cx - 2.0 * sand_fx.direction.x, 1.0, 1.0)
+	sand_fx.speed_scale = 0.5 + ws * 0.9
+	dust_fx.speed_scale = 0.5 + ws * 0.7
+	sand_mat.albedo_color.a = clampf((ws - 0.22) * 0.4, 0.0, 0.32)
+	dust_mat.albedo_color.a = clampf((ws - 0.22) * 0.14, 0.0, 0.12)
+	for pm in palm_mats: pm.set_shader_parameter("wind_amt", wind_vec.x)
 	for e in hero_mats:
 		var m: ShaderMaterial = e[0]; var mi: Node3D = e[1]
-		m.set_shader_parameter("wind_amt", wind)
-		m.set_shader_parameter("wind_dir", (mi.global_transform.basis.inverse() * Vector3(WIND_X, 0.0, 0.0)).normalized())
+		m.set_shader_parameter("push", mi.global_transform.basis.inverse() * cloth)
+
+
+# =================== حشرات الليل ===================
+## صرير صراصير الليل (تسجيلات حقيقية): دفعات متقطعة بعدها سكوت عدة ثواني، من جهة ومسافة عشوائية،
+## بالأماكن المفتوحة بس، وتخف أثناء هبّات الريح.
+var outdoors := true
+var cricket_t := 3.0
+var crickets: Array = []
+func _update_crickets(delta: float) -> void:
+	if crickets.is_empty():
+		for i in 2:
+			var p := AudioStreamPlayer3D.new(); add_child(p)
+			p.unit_size = 4.0; p.max_db = -6.0; p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+			p.set_meta("base_db", -16.0)
+			crickets.append(p)
+	for p in crickets:
+		if p.playing:
+			p.volume_db = float(p.get_meta("base_db")) - absf(wind_vec.x) * 14.0
+	cricket_t -= delta
+	if cricket_t > 0.0 or not outdoors: return
+	cricket_t = randf_range(4.0, 12.0)
+	if absf(wind_vec.x) > 0.8: return   # الهبّة قوية: الصراصير ساكتة
+	var p: AudioStreamPlayer3D = crickets[0] if not crickets[0].playing else crickets[1]
+	if p.playing: return
+	p.stream = load("res://audio/cricket_%d.wav" % (randi() % 4))
+	var side := -1.0 if randf() < 0.5 else 1.0
+	p.position = Vector3(cam.position.x + side * randf_range(3.0, 9.0), 0.1, randf_range(-6.0, 4.0))
+	p.set_meta("base_db", randf_range(-22.0, -15.0))
+	p.pitch_scale = randf_range(0.94, 1.06)
+	p.play(randf() * 1.0)

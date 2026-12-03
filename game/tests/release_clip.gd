@@ -7,7 +7,9 @@ func _initialize():
 func _process(d):
 	n += 1
 	if w.hud:
+		if n == 3: w.wind_turn_t = 999.0
 		if n == 5: w.hud.touch_dir = 1.0; w.gust_t = 1.0
+		if n == 330: w.wind_goal_x = -1.0   # الريح تنقلب ببطء أثناء المقطع
 		if n == 200: w.hud.touch_dir = 0.0
 		if n == 230: w.toggle_aim()
 		if n == 250: w.fire()
