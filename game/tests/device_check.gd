@@ -32,5 +32,5 @@ func _process(d):
 				slide_max = maxf(slide_max, absf(fp.x - planted[fb]))
 			else:
 				planted.erase(fb)
-	if n == 439: print("SLIDE_MAX_M ", slide_max, " STEPS ", w.step_count)
+	if n == 439: print("SLIDE_MAX_M ", slide_max, " STEPS ", w.step_count, " STEP_TIMES ", w.step_times)
 	return false
