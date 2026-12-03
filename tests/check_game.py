@@ -4,7 +4,8 @@ import os, re, sys
 err = []
 need = ["game/project.godot", "game/export_presets.cfg", "game/version.yml", "game/whatsnew.md",
         "game/main.tscn", "game/ui/menu.gd", "game/ui/texts.gd", "game/ui/hud.gd",
-        "game/scenes/walk3d.tscn", "game/scenes/walk3d.gd", "game/fonts/NotoNaskhArabic.ttf", "game/fonts/OFL.txt"]
+        "game/scenes/walk3d.tscn", "game/scenes/walk3d.gd", "game/fonts/NotoNaskhArabic.ttf", "game/fonts/OFL.txt", "game/tests/device_check.gd",
+        "game/audio/wind_bed.wav", "game/art/mid.png"]
 err += ["ملف ناقص: " + p for p in need if not os.path.exists(p)]
 proj = open("game/project.godot", encoding="utf-8").read() if os.path.exists("game/project.godot") else ""
 ver = re.search(r'MARKETING_VERSION:\s*"?([0-9.]+)', open("game/version.yml", encoding="utf-8").read())
@@ -26,6 +27,14 @@ for d, _, fs in os.walk("game/ui"):
         t = open(os.path.join(d, f), encoding="utf-8").read()
         if re.search(r"@[a-z0-9.-]+\.(com|net|org)", t):
             err.append("بريد إلكتروني في " + f)
+# كل صوت يُطلب بالاسم موجود
+import glob
+code = open("game/scenes/walk3d.gd", encoding="utf-8").read()
+for name in re.findall(r'"((?:sand_step|cloth|lantern_clink|gust)_)\d', code):
+    pass
+for name in re.findall(r'"([a-z_]+_\d|rifle_fire|rifle_empty|khanjar|bolt_open|bolt_close|round_in)"', code):
+    if not os.path.exists("game/audio/%s.wav" % name):
+        err.append("صوت مفقود: " + name)
 if err:
     sys.exit("\n".join(err))
 print("الفحص سليم")

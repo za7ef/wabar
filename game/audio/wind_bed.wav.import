@@ -2,13 +2,13 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://ee2puscipskp"
-path="res://.godot/imported/step_sand_1.wav-4c94603437f79d51f57e299f0d62e1be.sample"
+uid="uid://c8k7cayxtio8x"
+path="res://.godot/imported/wind_bed.wav-b2f2c3f95f5b9e78cff3e207664e0f3f.sample"
 
 [deps]
 
-source_file="res://audio/step_sand_1.wav"
-dest_files=["res://.godot/imported/step_sand_1.wav-4c94603437f79d51f57e299f0d62e1be.sample"]
+source_file="res://audio/wind_bed.wav"
+dest_files=["res://.godot/imported/wind_bed.wav-b2f2c3f95f5b9e78cff3e207664e0f3f.sample"]
 
 [params]
 
