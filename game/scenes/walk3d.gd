@@ -602,16 +602,12 @@ func _setup_play() -> void:
 	for n in ["rifle_fire", "rifle_empty", "khanjar", "sand_step_0", "sand_step_1", "sand_step_2", "sand_step_3", "sand_step_4", "sand_step_5", "cloth_0", "cloth_1", "cloth_2", "cloth_3", "lantern_clink_0", "lantern_clink_1", "lantern_clink_2", "lantern_clink_3", "bolt_open", "bolt_close", "round_in", "gust_0", "gust_1", "gust_2"]:
 		var pl := AudioStreamPlayer.new(); pl.stream = load("res://audio/%s.wav" % n); add_child(pl); sfx[n] = pl
 	# الريح: طبقة طويلة (٧٦ ث) أطرافها ممزوجة فما يبان مكان التكرار، وهبّات منفردة عشوائية فوقها
-	amb = AudioStreamPlayer.new(); amb.stream = load("res://audio/wind_bed.wav"); amb.volume_db = -14.0; add_child(amb)
-	var ws := amb.stream as AudioStreamWAV
-	ws.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	ws.loop_begin = 0
-	ws.loop_end = ws.data.size() / 2          # ١٦ بت أحادي = بايتين لكل عيّنة
+	amb = AudioStreamPlayer.new(); amb.stream = load("res://audio/wind_bed.wav"); amb.volume_db = -9.0; add_child(amb)
+	# التكرار مضبوط في ملف الاستيراد (بدون ضغط QOA): حساب نهاية الحلقة من حجم البيانات كان يقصّها
+	# لأن البيانات مضغوطة، فيبدأ التشغيل بعد نهاية الحلقة ويسكت على الجهاز.
 	amb.play(randf() * 60.0)
 	# فحيح لهب الفانوس: خافت جدًا، ويتبع رجفة اللهب
 	hiss = AudioStreamPlayer.new(); hiss.stream = load("res://audio/flame_hiss.wav"); hiss.volume_db = -30.0; add_child(hiss)
-	var hs := hiss.stream as AudioStreamWAV
-	hs.loop_mode = AudioStreamWAV.LOOP_FORWARD; hs.loop_begin = 0; hs.loop_end = hs.data.size() / 2
 	hiss.play(randf() * 20.0)
 	if controlled:
 		hud = load("res://ui/hud.gd").new(); add_child(hud)
@@ -944,10 +940,12 @@ func _play_rand(prefix: String, n: int, vol_lo: float, vol_hi: float, pitch_lo :
 
 func _play_step() -> void:
 	# خشخشة رمل لكل خطوة، وفوقها حفيف الثوب والبشت أخف
-	_play_rand("sand_step_", 6, -13.0, -9.0, 0.92, 1.08)
+	_play_rand("sand_step_", 6, -17.5, -13.5, 0.92, 1.08)
 	_play_rand("cloth_", 4, -24.0, -19.0, 0.9, 1.1)
 	# طقطقة مقبض الفانوس مع بعض الخطوات
-	if randf() < 0.6: _play_rand("lantern_clink_", 4, -30.0, -24.0, 0.9, 1.1)
+	if randf() < 0.85:
+		clink_count += 1
+		_play_rand("lantern_clink_", 4, -19.0, -15.0, 0.9, 1.1)
 
 func _cloth_events() -> void:
 	## حفيف عند الالتفاف وبداية التصويب والتلقيم
@@ -1000,3 +998,4 @@ func _check_contacts(p0: float, p1: float) -> void:
 			step_times.append(t)
 			_play_step()
 var step_times: Array = []
+var clink_count := 0
