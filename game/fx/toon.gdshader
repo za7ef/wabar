@@ -19,20 +19,20 @@ void vertex() {
 	float H = max(y1 - y0, 0.01);
 	float h = (VERTEX.y - y0) / H;
 	// طرف الثوب والبشت: يزيد كل ما نزلنا لتحت
-	float hem = smoothstep(0.45, 0.10, h) * smoothstep(0.03, 0.09, h);
-	// ذيل الشماغ: خلف الرقبة
-	float tail = smoothstep(0.72, 0.82, h) * smoothstep(0.95, 0.88, h) * smoothstep(0.0, 0.05 * H, zc - VERTEX.z);
-	// الأكمام: بعيد عن خط الوسط بمستوى الذراع
-	float sleeve = smoothstep(0.55, 0.62, h) * smoothstep(0.80, 0.72, h) * smoothstep(0.10 * H, 0.18 * H, abs(VERTEX.x - xc));
-	float m = hem * 0.26 + tail * 0.40 + sleeve * 0.07;
+	// طرف الثوب والمشلح: من تحت الخصر، يزيد كل ما نزلنا لتحت
+	float hem = smoothstep(0.62, 0.08, h) * smoothstep(0.02, 0.07, h);
+	// ذيل الشماغ: من مستوى الأذن لين الكتف، خلف الرأس وعلى الجنبين
+	float tail = smoothstep(0.70, 0.80, h) * smoothstep(0.97, 0.88, h) * smoothstep(-0.02 * H, 0.06 * H, zc - VERTEX.z + abs(VERTEX.x - xc) * 0.6);
+	// الأكمام وأطراف المشلح عند الذراع
+	float sleeve = smoothstep(0.50, 0.60, h) * smoothstep(0.82, 0.72, h) * smoothstep(0.10 * H, 0.18 * H, abs(VERTEX.x - xc));
+	float m = hem * 0.55 + tail * 0.75 + sleeve * 0.15;
 	float s = length(push);
 	// رفرفة: موجتين تمشي على القماش، أسرع وأقوى مع الريح
-	float ph = VERTEX.y * 16.0 / H + VERTEX.x * 11.0 / H;
-	float wob = 0.6 + 0.25 * sin(TIME * (6.0 + 7.0 * s) + ph) + 0.15 * sin(TIME * (13.0 + 9.0 * s) + ph * 2.3);
+	float ph = VERTEX.y * 16.0 / H + VERTEX.x * 11.0 / H + VERTEX.z * 9.0 / H;
+	float wob = 0.55 + 0.3 * sin(TIME * (5.0 + 8.0 * s) + ph) + 0.25 * sin(TIME * (12.0 + 10.0 * s) + ph * 2.3);
 	VERTEX += push * H * m * wob;
-	VERTEX.y += s * H * m * 0.3;   // القماش يرتفع لما ينشد
-	// النوابض: الطرف يتأخر ويتأرجح، والذيل أقوى عند طرفه
-	VERTEX += (swing_hem * hem * 1.6 + swing_tail * tail * 1.8) * (H / 1.75);
+	VERTEX.y += s * H * (hem * 0.18 + tail * 0.45) * wob;   // القماش يرتفع لما ينشد، والشماغ يطير لفوق
+	VERTEX += (swing_hem * hem * 2.6 + swing_tail * tail * 3.0) * (H / 1.75);
 }
 void fragment() {
 	vec3 c = texture(albedo_tex, UV).rgb * tint.rgb;

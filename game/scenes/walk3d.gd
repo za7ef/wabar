@@ -193,6 +193,7 @@ void fragment(){
 	hero.rotation_degrees.y = 70
 	skel = hero.find_child("Skeleton3D", true, false)
 	anim = hero.find_child("AnimationPlayer", true, false)
+	CM = 0.01 if skel.get_bone_global_rest(skel.find_bone("Hips")).origin.y < 5.0 else 1.0
 	var aname: String = anim.get_animation_list()[0]
 	var a := anim.get_animation(aname)
 	a.loop_mode = Animation.LOOP_LINEAR
@@ -341,7 +342,7 @@ func _ik(up: String, fo: String, hn: String, target: Vector3, pole: Vector3, w: 
 	var sh := skel.get_bone_global_pose(ua).origin
 	var a := sh.distance_to(skel.get_bone_global_pose(fa).origin)
 	var bl := skel.get_bone_global_pose(fa).origin.distance_to(skel.get_bone_global_pose(hd).origin)
-	var d := clampf(sh.distance_to(target), 1.0, a + bl - 0.5)
+	var d := clampf(sh.distance_to(target), 1.0 * CM, a + bl - 0.5 * CM)
 	var dir := (target - sh).normalized()
 	var ca := clampf((a * a + d * d - bl * bl) / (2.0 * a * d), -1.0, 1.0)
 	var pn := pole.normalized()
@@ -357,7 +358,7 @@ func _pose_cautious(delta: float) -> void:
 	var chest := skel.get_bone_global_pose(skel.find_bone("Spine")).origin
 	var rpole := Vector3(-0.6, -1.0, -0.2); var lpole := Vector3(0.6, -1.0, -0.2)
 	# المشي: الفانوس مرفوع قدام الصدر يتبع الجسم بتأخير بسيط
-	var goal := Vector3(chest.x - 9.0, chest.y - 10.0, chest.z + 34.0)
+	var goal := chest + Vector3(-9.0, -10.0, 34.0) * CM
 	if hold_t == Vector3.ZERO: hold_t = goal
 	hold_t = hold_t.lerp(goal, 1.0 - exp(-delta * 5.0))
 	# الفانوس باليد البعيدة عن الكاميرا: يمين لما يمشي يمين، ويسار لما يمشي يسار
@@ -370,8 +371,51 @@ func _pose_cautious(delta: float) -> void:
 	var sg := -1.0 if mir else 1.0
 	var la := skel.find_bone(o + "Arm"); var lf := skel.find_bone(o + "ForeArm"); var lh := skel.find_bone(o + "Hand")
 	var lsh := skel.get_bone_global_pose(la).origin
-	_aim_bone(la, lf, lsh + Vector3(3.0 * sg, -24.0, 2.0), 0.45)
-	_aim_bone(lf, lh, skel.get_bone_global_pose(lf).origin + Vector3(-2.0 * sg, -18.0, 8.0), 0.4)
+	_aim_bone(la, lf, lsh + Vector3(3.0 * sg, -24.0, 2.0) * CM, 0.45)
+	_aim_bone(lf, lh, skel.get_bone_global_pose(lf).origin + Vector3(-2.0 * sg, -18.0, 8.0) * CM, 0.4)
+	_grip_lantern("Left" if mir else "Right")
+
+# قبضة الفانوس: الكف يتجه لتحت والأصابع تنطوي حول مقبض الفانوس
+var grip_sign := 1.0
+func _grip_lantern(side: String) -> void:
+	var hb := skel.find_bone(side + "Hand"); var mb := skel.find_bone(side + "HandMiddle1")
+	if mb < 0: return
+	# اليد تنزل لتحت شوي (الرسغ مثني) عشان القبضة تكون فوق الفانوس
+	var ho := skel.get_bone_global_pose(hb).origin
+	var md := skel.get_bone_global_pose(mb).origin
+	var fwd := (md - ho); fwd.y = 0.0
+	_aim_bone(hb, mb, ho + fwd.normalized() * 6.0 * CM + Vector3(0, -7.0, 0) * CM, 0.8)
+	ho = skel.get_bone_global_pose(hb).origin
+	var ib := skel.find_bone(side + "HandIndex1"); var pb := skel.find_bone(side + "HandPinky1")
+	var across := skel.get_bone_global_pose(pb).origin - skel.get_bone_global_pose(ib).origin
+	var along := skel.get_bone_global_pose(mb).origin - ho
+	var palm := along.cross(across).normalized() * grip_sign
+	for f in ["Index", "Middle", "Ring", "Pinky"]:
+		for i in [1, 2, 3]:
+			var b := skel.find_bone(side + "Hand" + f + str(i))
+			var c := skel.find_bone(side + "Hand" + f + str(i + 1)) if i < 3 else -1
+			if b < 0: continue
+			if c < 0:
+				var gp := skel.get_bone_global_pose(b)
+				gp.basis = Basis(across.normalized(), deg_to_rad(65.0) * grip_sign) * gp.basis
+				skel.set_bone_global_pose(b, gp); continue
+			var o := skel.get_bone_global_pose(b).origin
+			var d := (skel.get_bone_global_pose(c).origin - o)
+			var want := d.normalized().slerp(palm, 0.85)
+			_aim_bone(b, c, o + want * d.length(), 1.0)
+	# الإبهام يلتف فوق الأصابع
+	var t1 := skel.find_bone(side + "HandThumb1"); var t2 := skel.find_bone(side + "HandThumb2")
+	if t1 >= 0 and t2 >= 0:
+		var o := skel.get_bone_global_pose(t1).origin
+		var d := skel.get_bone_global_pose(t2).origin - o
+		_aim_bone(t1, t2, o + d.normalized().slerp((along.normalized() + palm).normalized(), 0.5) * d.length(), 1.0)
+
+func grip_point(side: String) -> Vector3:
+	## نقطة القبضة (داخل الكف) بإحداثيات العالم
+	var hb := skel.find_bone(side + "Hand"); var mb := skel.find_bone(side + "HandMiddle2")
+	if mb < 0: return skel.global_transform * skel.get_bone_global_pose(hb).origin + Vector3(0.0, -0.06, 0.05)
+	var a := skel.get_bone_global_pose(hb).origin; var b := skel.get_bone_global_pose(mb).origin
+	return skel.global_transform * a.lerp(b, 0.75) + Vector3(0, -0.02, 0)
 
 func _strip_root_motion(a: Animation) -> float:
 	# نشيل حركة الورك للأمام من المقطع ونرجعها كسرعة ثابتة للشخصية
@@ -387,7 +431,7 @@ func _strip_root_motion(a: Animation) -> float:
 				var tt := a.track_get_key_time(tr, i) / a.length
 				var v: Vector3 = a.track_get_key_value(tr, i)
 				a.track_set_key_value(tr, i, v - hor * tt)
-			return hor.length() / a.length if hor.length() > 0.05 else -1.0
+			return -1.0 if hor.length() <= 0.05 * CM else hor.length() / a.length
 	return -1.0
 
 func _toonify(n: Node) -> void:
@@ -438,15 +482,14 @@ func _process(delta: float) -> void:
 	# الفانوس: بندول معلّق في اليد
 	hand_bone = skel.find_bone("RightHand" if (state == "walk" and facing > 0.0) else "LeftHand")
 	if hand_bone >= 0:
-		var hp := skel.global_transform * skel.get_bone_global_pose(hand_bone).origin
-		hp += Vector3(0.0, -0.06, 0.05)
+		var hp := grip_point("Right" if (state == "walk" and facing > 0.0) else "Left")
 		var v: Vector3 = (hp - prev_hand) / maxf(delta, 0.001)
 		var acc: Vector3 = (v - prev_hv) / maxf(delta, 0.001)
 		if t < 0.1: acc = Vector3.ZERO; v = Vector3.ZERO
 		prev_hand = hp; prev_hv = v
 		var L := 0.22
-		var aa: float = -(9.8 / L) * sin(lan_ang) - (acc.x / L) * cos(lan_ang) * 0.12 - lan_vel * 6.0
-		aa += wind_vec.x * (6.0 + 4.0 * noise.get_noise_1d(t * 3.0 + 400.0))   # دفعة الريح على الفانوس
+		var aa: float = -(9.8 / L) * sin(lan_ang) - (acc.x / L) * cos(lan_ang) * 0.35 - lan_vel * 3.2
+		aa += wind_vec.x * (10.0 + 6.0 * noise.get_noise_1d(t * 3.0 + 400.0))   # دفعة الريح على الفانوس
 		lan_vel += clampf(aa, -80.0, 80.0) * delta
 		lan_ang = clampf(lan_ang + lan_vel * delta, -0.7, 0.7)
 		lantern.global_position = hp
@@ -786,6 +829,7 @@ var clink_count := 0
 const STRIDE := 0.78          # الرجلين تتأرجح 78% من الحركة الأصلية (خطوة أقصر بحوالي 22%)
 const STRIDE_SPEED := 0.80    # السرعة تنقص بنفس النسبة عشان القدم المرتكزة تثبت بالأرض
 var hero_y := 0.0
+var CM := 1.0   # وحدات الهيكل لكل سنتيمتر: ١ لهيكل بالسنتيمتر، ٠٫٠١ لهيكل الأصابع (بالمتر)
 func _shorten_stride(a: Animation, k: float) -> void:
 	for tr in a.get_track_count():
 		if a.track_get_type(tr) != Animation.TYPE_ROTATION_3D: continue
@@ -913,7 +957,7 @@ func _update_wind(delta: float) -> void:
 	if state == "walk" and controlled: walk_v = move_dir * speed
 	elif not controlled: walk_v = facing * speed
 	# القماش: الريح + سحب المشي (يتأخر عكس اتجاه الحركة)
-	var cloth := wind_vec * 1.3 - Vector3(walk_v * 0.55, 0.0, 0.0)
+	var cloth := wind_vec * 1.8 - Vector3(walk_v * 0.7, 0.0, 0.0)
 	sand_fx.direction = Vector3(signf(WIND_X) if absf(WIND_X) > 0.05 else 1.0, 0.05, 0)
 	dust_fx.direction = Vector3(sand_fx.direction.x, 0.15, 0)
 	var cx := cam.position.x
@@ -933,6 +977,10 @@ func _update_wind(delta: float) -> void:
 	var gust_push := wind_vec * (1.0 + 0.6 * noise.get_noise_1d(t * 2.5 + 90.0))
 	for sp in [cloth_hem, cloth_tail]:
 		var goal_off: Vector3 = gust_push * sp.wind - hv * sp.drag
+		# تأرجح مع كل خطوة: القماش يتمايل يمين ويسار مع الرجلين
+		if absf(walk_v) > 0.01 and anim.current_animation_length > 0.0:
+			var ph := anim.current_animation_position / anim.current_animation_length * TAU * 2.0
+			goal_off += Vector3(sin(ph) * 0.05, 0.0, cos(ph) * 0.04) * sp.wind
 		goal_off.y = absf(goal_off.x) * sp.lift
 		var acc: Vector3 = (goal_off - sp.pos) * sp.k - sp.vel * sp.damp
 		sp.vel += acc * delta
