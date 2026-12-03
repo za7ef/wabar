@@ -220,9 +220,14 @@ void fragment(){
 	anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	anim.speed_scale = 0.8
 	speed *= 0.8
+	var lo0 := _lowest_foot(a.length)
+	_shorten_stride(a, STRIDE)
+	hero_y = lo0 - _lowest_foot(a.length)
+	hero.position.y = hero_y
 	_find_contacts(a.length)
 	controlled = not OS.get_cmdline_user_args().has("--preview") and not OS.get_cmdline_args().has("--write-movie")
 	_toonify(hero)
+	_wind_setup()
 	_layer(hero)
 	hand_bone = skel.find_bone("RightHand")
 
@@ -438,7 +443,7 @@ func _process(delta: float) -> void:
 		_setup_play()
 	_update_combat(delta)
 	if speed < 0.0:
-		speed = 1.375 * 0.8   # مقاسة: القدم المرتكزة تثبت بالأرض (فحص الانزلاق في tests/device_check.gd)
+		speed = 1.375 * 0.8 * STRIDE_SPEED   # مقاسة: القدم المرتكزة تثبت بالأرض (فحص الانزلاق في tests/device_check.gd)
 	# رسم على اثنين: البطل يتحرك بلقطات ثابتة (STEP_FPS) والباقي بكامل الإطارات
 	step_acc += delta
 	if step_acc >= 1.0 / STEP_FPS:
@@ -475,6 +480,7 @@ func _process(delta: float) -> void:
 		prev_hand = hp; prev_hv = v
 		var L := 0.22
 		var aa: float = -(9.8 / L) * sin(lan_ang) - (acc.x / L) * cos(lan_ang) * 0.12 - lan_vel * 6.0
+		aa += wind * WIND_X * (5.0 + 3.0 * noise.get_noise_1d(t * 3.0 + 400.0))   # دفعة الريح على الفانوس
 		lan_vel += clampf(aa, -80.0, 80.0) * delta
 		lan_ang = clampf(lan_ang + lan_vel * delta, -0.7, 0.7)
 		lantern.global_position = hp
@@ -499,7 +505,10 @@ func _process(delta: float) -> void:
 	lan_light.position = Vector3(0, -0.19, 0.12) + Vector3(noise.get_noise_1d(t * 9 + 50), noise.get_noise_1d(t * 9 + 80), 0) * 0.0
 	halo.modulate = Color(col.r, col.g, col.b, 0.16 * amt)
 	if hiss: hiss.volume_db = -31.0 + f * 5.0 - gutter * 10.0
-	lan_flame.scale = Vector3(1.0, 1.0 + f * 0.25, 1.0) * (0.85 + amt * 0.15)
+	lan_flame.scale = Vector3(1.0, 1.0 + f * 0.25 - wind * 0.15, 1.0) * (0.85 + amt * 0.15)
+	# اللهب ينحني مع الريح ويرجف أكثر في الهبّات
+	lan_flame.rotation.z = -lantern.rotation.z - WIND_X * wind * (0.35 + 0.25 * noise.get_noise_1d(t * 14.0 + 7.0))
+	_update_wind(delta)
 	(lan_globe.material_override as StandardMaterial3D).emission_energy_multiplier = 0.35 * amt
 	# ظل التلامس وأثر الأقدام
 	blob.global_position = Vector3(hero.global_position.x, 0.005, hero.global_position.z)
@@ -602,7 +611,7 @@ func _setup_play() -> void:
 	for n in ["rifle_fire", "rifle_empty", "khanjar", "sand_step_0", "sand_step_1", "sand_step_2", "sand_step_3", "sand_step_4", "sand_step_5", "cloth_0", "cloth_1", "cloth_2", "cloth_3", "lantern_clink_0", "lantern_clink_1", "lantern_clink_2", "lantern_clink_3", "bolt_open", "bolt_close", "round_in", "gust_0", "gust_1", "gust_2"]:
 		var pl := AudioStreamPlayer.new(); pl.stream = load("res://audio/%s.wav" % n); add_child(pl); sfx[n] = pl
 	# الريح: طبقة طويلة (٧٦ ث) أطرافها ممزوجة فما يبان مكان التكرار، وهبّات منفردة عشوائية فوقها
-	amb = AudioStreamPlayer.new(); amb.stream = load("res://audio/wind_bed.wav"); amb.volume_db = -9.0; add_child(amb)
+	amb = AudioStreamPlayer.new(); amb.stream = load("res://audio/wind_bed.wav"); amb.volume_db = -6.0; add_child(amb)
 	# التكرار مضبوط في ملف الاستيراد (بدون ضغط QOA): حساب نهاية الحلقة من حجم البيانات كان يقصّها
 	# لأن البيانات مضغوطة، فيبدأ التشغيل بعد نهاية الحلقة ويسكت على الجهاز.
 	amb.play(randf() * 60.0)
@@ -723,7 +732,8 @@ func _update_combat(delta: float) -> void:
 	if gust_t <= 0.0 and sfx.has("gust_0"):
 		gust_t = randf_range(9.0, 22.0)
 		var gp: AudioStreamPlayer = sfx["gust_%d" % (randi() % 3)]
-		gp.volume_db = randf_range(-22.0, -14.0); gp.pitch_scale = randf_range(0.85, 1.15); gp.play()
+		gp.volume_db = randf_range(-14.0, -9.0); gp.pitch_scale = randf_range(0.9, 1.1); gp.play()
+		gust_start = t; gust_len = gp.stream.get_length() / gp.pitch_scale; gust_gain = db_to_linear(gp.volume_db + 9.0)
 
 func _puff(at: Vector3, n: int, sz: float) -> void:
 	var p := CPUParticles3D.new()
@@ -998,4 +1008,143 @@ func _check_contacts(p0: float, p1: float) -> void:
 			step_times.append(t)
 			_play_step()
 var step_times: Array = []
+var gust_start := -99.0
+var gust_len := 1.0
+var gust_gain := 1.0
+var wind := 0.0
+var wind_env: Array = []
+var sand_fx: CPUParticles3D
+var dust_fx: CPUParticles3D
+var sand_mat: StandardMaterial3D
+var dust_mat: StandardMaterial3D
+var palm_mats: Array = []
+var hero_mats: Array = []
 var clink_count := 0
+
+
+# =================== تقصير الخطوة ===================
+const STRIDE := 0.78          # الرجلين تتأرجح 78% من الحركة الأصلية (خطوة أقصر بحوالي 22%)
+const STRIDE_SPEED := 0.80    # السرعة تنقص بنفس النسبة عشان القدم المرتكزة تثبت بالأرض
+var hero_y := 0.0
+func _shorten_stride(a: Animation, k: float) -> void:
+	for tr in a.get_track_count():
+		if a.track_get_type(tr) != Animation.TYPE_ROTATION_3D: continue
+		var path := str(a.track_get_path(tr))
+		var leg := false
+		for b in ["UpLeg", "Leg", "Foot", "Toe"]:
+			if path.ends_with(b) or path.ends_with(b + "_End"): leg = true
+		if not leg: continue
+		var n := a.track_get_key_count(tr)
+		if n < 2: continue
+		var q0: Quaternion = a.track_get_key_value(tr, 0)
+		var sum := Vector4.ZERO
+		for i in n:
+			var q: Quaternion = a.track_get_key_value(tr, i)
+			if q.dot(q0) < 0.0: q = -q
+			sum += Vector4(q.x, q.y, q.z, q.w)
+		sum = sum.normalized()
+		var mean := Quaternion(sum.x, sum.y, sum.z, sum.w)
+		for i in n:
+			var q: Quaternion = a.track_get_key_value(tr, i)
+			a.track_set_key_value(tr, i, mean.slerp(q, k))
+
+func _lowest_foot(length: float) -> float:
+	var lo := 99.0
+	for i in 60:
+		anim.seek(length * i / 60.0, true)
+		for fb in ["LeftFoot", "RightFoot"]:
+			var p := skel.global_transform * skel.get_bone_global_pose(skel.find_bone(fb)).origin
+			lo = minf(lo, p.y)
+	return lo
+
+
+# =================== الريح المرئية ===================
+## قوة الريح (0..~1.4) تُقرأ من غلاف صوت الريح نفسه في موضع التشغيل الحالي، وتزيد مع كل هبّة مسموعة،
+## فكل ما يتحرك على الشاشة يتبع ما يُسمع.
+const WIND_X := 1.0   # الريح تهب من اليسار لليمين
+func _wind_setup() -> void:
+	wind_env = preload("res://audio/wind_env.gd").ENV
+	# مواد البطل: حدود الارتفاع لكل مجسّم
+	for mi in hero.find_children("*", "MeshInstance3D", true, false):
+		var bb: AABB = (mi as MeshInstance3D).mesh.get_aabb()
+		for si in (mi as MeshInstance3D).mesh.get_surface_count():
+			var m = (mi as MeshInstance3D).get_surface_override_material(si)
+			if m is ShaderMaterial:
+				m.set_shader_parameter("y0", bb.position.y); m.set_shader_parameter("y1", bb.end.y)
+				m.set_shader_parameter("zc", bb.get_center().z)
+				hero_mats.append([m, mi])
+	# خطوط رمل تجري على الأرض
+	sand_fx = CPUParticles3D.new(); add_child(sand_fx)
+	sand_fx.amount = 140; sand_fx.lifetime = 1.6; sand_fx.preprocess = 2.0
+	sand_fx.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX; sand_fx.emission_box_extents = Vector3(9.0, 0.12, 2.2)
+	sand_fx.direction = Vector3(WIND_X, 0.05, 0); sand_fx.spread = 4.0
+	sand_fx.initial_velocity_min = 3.0; sand_fx.initial_velocity_max = 6.0; sand_fx.gravity = Vector3.ZERO
+	var sm := QuadMesh.new(); sm.size = Vector2(0.45, 0.025); sand_fx.mesh = sm
+	sand_mat = StandardMaterial3D.new(); sand_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sand_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; sand_mat.albedo_color = Color(0.85, 0.7, 0.5, 0.0); sand_mat.albedo_texture = radial(32, 1.5)
+	sand_mat.billboard_mode = BaseMaterial3D.BILLBOARD_DISABLED
+	sm.material = sand_mat
+	sand_fx.scale_amount_min = 0.5; sand_fx.scale_amount_max = 1.4
+	# خصلات غبار في الهواء
+	dust_fx = CPUParticles3D.new(); add_child(dust_fx)
+	dust_fx.amount = 28; dust_fx.lifetime = 4.0; dust_fx.preprocess = 4.0
+	dust_fx.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX; dust_fx.emission_box_extents = Vector3(10.0, 0.9, 2.5)
+	dust_fx.direction = Vector3(WIND_X, 0.15, 0); dust_fx.spread = 10.0
+	dust_fx.initial_velocity_min = 1.5; dust_fx.initial_velocity_max = 3.0; dust_fx.gravity = Vector3.ZERO
+	var dm := QuadMesh.new(); dm.size = Vector2(1.6, 0.5); dust_fx.mesh = dm
+	dust_mat = StandardMaterial3D.new(); dust_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dust_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; dust_mat.albedo_texture = radial(64, 2.0)
+	dust_mat.albedo_color = Color(0.75, 0.65, 0.55, 0.0); dust_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	dm.material = dust_mat
+	dust_fx.scale_amount_min = 0.6; dust_fx.scale_amount_max = 1.6
+	# النخل: نبدّل مادته بمادة تتمايل من فوق
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode unshaded, cull_disabled, fog_disabled;
+uniform sampler2D tex : source_color, filter_linear_mipmap;
+uniform float wind_amt = 0.0;
+uniform float seed = 0.0;
+void vertex() {
+	float k = pow(1.0 - UV.y, 2.2);
+	float sway = wind_amt * (0.6 + 0.4 * sin(TIME * 2.3 + seed)) + 0.06 * sin(TIME * 1.1 + seed);
+	VERTEX.x += k * sway * 0.35;
+	VERTEX.y -= k * abs(sway) * 0.05;
+	float fr = smoothstep(0.55, 0.0, UV.y);
+	VERTEX.y += fr * sin(TIME * 7.0 + UV.x * 9.0 + seed) * 0.025 * (0.3 + wind_amt);
+}
+void fragment() {
+	vec4 c = texture(tex, UV);
+	if (c.a < 0.5) discard;
+	ALBEDO = c.rgb;
+}"""
+	for c in get_children():
+		if c is MeshInstance3D and c.material_override is StandardMaterial3D:
+			var mt := c.material_override as StandardMaterial3D
+			if mt.albedo_texture and mt.albedo_texture.resource_path.ends_with("fg_0.png"):
+				var q := QuadMesh.new(); q.size = (c.mesh as QuadMesh).size; q.subdivide_width = 6; q.subdivide_depth = 12
+				c.mesh = q
+				var pm := ShaderMaterial.new(); pm.shader = sh; pm.set_shader_parameter("tex", mt.albedo_texture)
+				pm.set_shader_parameter("seed", randf() * 10.0)
+				c.material_override = pm; palm_mats.append(pm)
+
+func _update_wind(delta: float) -> void:
+	var base := 0.3
+	if amb and wind_env.size() > 0:
+		base = float(wind_env[int(amb.get_playback_position() * 4.0) % wind_env.size()])
+	var g := 0.0
+	var u := (t - gust_start) / gust_len
+	if u >= 0.0 and u <= 1.0: g = pow(sin(PI * u), 1.5) * gust_gain
+	var goal := 0.2 + 0.45 * base + 0.9 * g
+	wind = lerpf(wind, goal, 1.0 - exp(-delta * 3.0))
+	var cx := cam.position.x
+	sand_fx.position = Vector3(cx - 2.0 * WIND_X, 0.06, 0.6)
+	dust_fx.position = Vector3(cx - 2.0 * WIND_X, 1.0, 1.0)
+	sand_fx.speed_scale = 0.7 + wind * 0.8
+	dust_fx.speed_scale = 0.6 + wind * 0.6
+	sand_mat.albedo_color.a = clampf((wind - 0.25) * 0.4, 0.0, 0.32)
+	dust_mat.albedo_color.a = clampf((wind - 0.25) * 0.14, 0.0, 0.12)
+	for pm in palm_mats: pm.set_shader_parameter("wind_amt", wind)
+	for e in hero_mats:
+		var m: ShaderMaterial = e[0]; var mi: Node3D = e[1]
+		m.set_shader_parameter("wind_amt", wind)
+		m.set_shader_parameter("wind_dir", (mi.global_transform.basis.inverse() * Vector3(WIND_X, 0.0, 0.0)).normalized())

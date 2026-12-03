@@ -6,6 +6,20 @@ uniform vec4 tint : source_color = vec4(1.0);
 uniform float bands = 3.0;
 uniform vec3 rim_color : source_color = vec3(0.7, 0.7, 0.75);
 uniform float rim_amount = 0.2;
+// الريح: رفرفة طرف الثوب والبشت وذيل الشماغ
+uniform float wind_amt = 0.0;
+uniform vec3 wind_dir = vec3(1.0, 0.0, 0.0);   // اتجاه الريح بإحداثيات المجسّم
+uniform float y0 = 0.0;
+uniform float y1 = 1.8;
+uniform float zc = 0.0;
+void vertex() {
+	float H = max(y1 - y0, 0.01);
+	float h = (VERTEX.y - y0) / H;
+	float hem = smoothstep(0.42, 0.12, h) * smoothstep(0.03, 0.10, h);
+	float tail = smoothstep(0.74, 0.84, h) * smoothstep(0.94, 0.88, h) * smoothstep(0.0, 0.06 * H, zc - VERTEX.z);
+	float wob = 0.55 + 0.45 * sin(TIME * 9.0 + VERTEX.y * 14.0 / H + VERTEX.x * 9.0 / H);
+	VERTEX += wind_dir * wind_amt * H * (hem * 0.022 + tail * 0.03) * wob;
+}
 void fragment() {
 	vec3 c = texture(albedo_tex, UV).rgb * tint.rgb;
 	// خفض التشبع شوي ليتطابق مع الخلفية المرسومة
