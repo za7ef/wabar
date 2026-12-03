@@ -2,13 +2,13 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://cl5gaqfclacbw"
-path="res://.godot/imported/lantern_loop.wav-118ef4c811add65f1b903d3685b809dc.sample"
+uid="uid://bbyqyt631vnsb"
+path="res://.godot/imported/sand_step_2.wav-3e5b3ce10dc05a47c15d07147aaa3ae3.sample"
 
 [deps]
 
-source_file="res://audio/lantern_loop.wav"
-dest_files=["res://.godot/imported/lantern_loop.wav-118ef4c811add65f1b903d3685b809dc.sample"]
+source_file="res://audio/sand_step_2.wav"
+dest_files=["res://.godot/imported/sand_step_2.wav-3e5b3ce10dc05a47c15d07147aaa3ae3.sample"]
 
 [params]
 
