@@ -61,6 +61,7 @@ var talk_i := {}
 ## الترجمة: الصوت باللهجة (حساوي لأهل البلد، بدوي للأدلّة)، والترجمة على الشاشة بالفصحى دائمًا
 const FUSHA := {
 	"وعليكم السلام ورحمة الله.": "وعليكم السلام ورحمة الله.",
+	"أفا، نسيت أشد الحمول.": "أفا، نسيت أشد الحمول.",
 	"وعليكم السلام ورحمة الله. هلا بك، حيّ الله من جانا.": "وعليكم السلام ورحمة الله. هلا بك، حيّ الله من جانا.",
 	"وعليكم السلام. أهلًا. الحمد لله على السلامة.": "وعليكم السلام. أهلًا. الحمد لله على السلامة.",
 	"هلا والله. ترى الذلول شبعانة وشاربة من العصر.": "هلا والله. ترى الذلول شبعانة وشاربة من العصر.",
@@ -107,6 +108,8 @@ const WELCOME := [
 	["old", "والقِرب ملّيناها من العين. الأحمال باقي عند المخزن."],
 	["philby", "طيب. نحمّل ونمشي قبل طلوع الشمس."],
 	["old", "إيه، الصبح ما ينتظر أحد. حمّل يا وليدي، واحنا نجهّز الذلول."]]
+const LINE_FORGOT := "أفا، نسيت أشد الحمول."
+const LOAD_LIMIT := 161.5   # ما يقدر يكمل الدرب قبل ما يحمّل كل شي
 const LINE_OLD := "يا طويل العمر، الرمل ما يرحم، اللي يتعدّى الماي ما يرجع له."
 
 var phase := "intro"       # intro, walk, dark, walk2, greet, load, line, depart, end
@@ -153,6 +156,7 @@ var busy_want := {}       # الاسم -> [الشغل، x، z، اتجاه ال�
 var npc_zgoal := {}
 var strap_i := 0
 var strap_t := 0.0
+var lead_rope: MeshInstance3D
 var total_items := 12
 
 ## اتجاه الوجه: مجسّمات Tripo للبشر وجهها على +X المحلي، والذلول وجهها على -Z المحلي
@@ -857,6 +861,21 @@ func _update_npcs(delta: float) -> void:
 	for ck in camels:
 		if npc_walk[ck] > 0.0 or not camel_bones.has(ck): continue
 		_camel_life(ck, delta)
+	# خطام أول ذلول: بعد التحميل الشاب ماسك طرفه بيده ويقود الصف
+	if phase in ["depart", "end"] and busy.has("young"):
+		if lead_rope == null:
+			var lm := CylinderMesh.new(); lm.top_radius = 0.015; lm.bottom_radius = 0.015; lm.height = 1.0; lm.radial_segments = 4
+			lead_rope = MeshInstance3D.new(); lead_rope.mesh = lm; lead_rope.material_override = _flat(Color(0.3, 0.24, 0.16)); add_child(lead_rope)
+		var ysk: Skeleton3D = npcs["young"].find_children("*", "Skeleton3D", true, false)[0]
+		var hb := ysk.find_bone("R_Hand")
+		var hp: Vector3 = ysk.global_transform * ysk.get_bone_global_pose(hb).origin
+		var hc: Node3D = npcs["camel3"]
+		var q0 := hc.global_position + Vector3(1.05 * npc_dir["camel3"], 1.55, 0.0)   # نفس نقطة الخطام اللي تربط الحبال
+		var dd := hp - q0
+		if dd.length() > 0.05:
+			lead_rope.global_position = (q0 + hp) * 0.5 - Vector3(0, 0.08, 0)
+			(lead_rope.mesh as CylinderMesh).height = dd.length()
+			lead_rope.global_basis = Basis(Quaternion(Vector3.UP, dd.normalized()))
 	# حبال القطار: من ذيل كل ذلول لراس اللي وراها
 	for i in ropes.size():
 		# الذلول اللي قدّام ذيلها مربوط بخطام اللي وراها
@@ -1105,8 +1124,8 @@ func _converse(a: String, b: String) -> void:
 
 ## شغل الثلاثة وقت التحميل: عبدالله يمسح على رقبة ذلول، الشاب يربط الخطام على وجه الذلول الأولى بالصف، والشايب يشد الحزام
 func _start_busy() -> void:
-	# بطلب محمد: الشايب بس يشتغل (يشد الحزام)، والاثنين الباقين واقفين وقفة طبيعية جنب الذلول
-	npc_stand.erase("philby"); npc_stand.erase("young")
+	busy_want["philby"] = ["pet", CAMEL_XS[1] + 1.25, BUSY_Z, 90.0]
+	busy_want["young"] = ["halter", CAMEL_XS[0] + 2.2, -1.75, 180.0]   # خطام الذلول الأولى (قريبة، يوصلها بسرعة)
 	strap_i = 0; strap_t = 6.0
 	busy_want["old"] = ["strap", CAMEL_XS[0] - 0.15, BUSY_Z, 90.0]
 	for k in busy_want: _busy_go(k)
@@ -1115,13 +1134,15 @@ func _busy_go(k: String) -> void:
 	var bw: Array = busy_want[k]
 	npc_stand.erase(k)
 	npc_zgoal[k] = BUSY_Z
-	_npc_go(k, bw[1], 0.9)
+	_npc_go(k, bw[1])
 
 func _update_busy(delta: float) -> void:
 	for k in busy:
 		var bp = busy[k]
 		var on := false
-		if busy_want.has(k) and npc_walk[k] == 0.0:
+		if k == "young" and phase in ["depart", "end"]:
+			bp.mode = "lead"; on = true
+		elif busy_want.has(k) and npc_walk[k] == 0.0:
 			var bw: Array = busy_want[k]
 			npc_stand[k] = bw[3]
 			npc_zgoal[k] = bw[2]
@@ -1130,22 +1151,33 @@ func _update_busy(delta: float) -> void:
 			if on: bp.mode = bw[0]
 		bp.amount = move_toward(bp.amount, 1.0 if on else 0.0, delta * 2.0)
 		var z: float = npcs[k].position.z
-		npcs[k].position.z = move_toward(z, npc_zgoal[k], delta * 0.7)
+		npcs[k].position.z = move_toward(z, npc_zgoal[k], delta * (1.2 if phase == "depart" else 0.7))
 
 ## بعد التحميل: كلهم يمشون ورا البطل بالترتيب؛ يوقف يوقفون، يمشي يمشون
-const FOLLOW := {"old": 1.9, "philby": 3.3, "camel3": 5.6, "camel2": 9.2, "camel1": 12.8, "camel0": 16.4, "young": 18.9}
+# الشايب وعبدالله قدّام، وبعدهم الشاب ماسك خطام أول ذلول، والذلول وراه بالصف
+## التشكيلة مثل النسخة القديمة: البطل بالمسار القدّامي (z 0)، الذلول صف وحد ورا جنب الجدار (z -2.0) مربوطة خشم بذيل،
+## الشاب قدّامها ماسك الخطام (z -1.25)، والشايب وعبدالله بالمسار الوسطاني (z -0.9) عشان ما أحد يدخل بأحد.
+## الرقم = كم متر ورا البطل (سالب = قدّامه)
+const FOLLOW := {"young": -2.4, "old": -1.0, "philby": 1.4, "camel3": 0.2, "camel2": 3.8, "camel1": 7.4, "camel0": 11.0}
+const FOLLOW_Z := {"young": -1.25, "old": -0.9, "philby": -0.9}
 func _follow(_delta: float) -> void:
 	var hx: float = hero.position.x
+	for k in FOLLOW_Z: npc_zgoal[k] = FOLLOW_Z[k]
 	for k in FOLLOW:
 		var goal: float = hx - FOLLOW[k]
+		# الذلول تمشي ورا الشاب اللي ماسك الخطام، مو ورا البطل: ما تسبقه
+		if k.begins_with("camel"):
+			var ahead: String = "young" if k == "camel3" else camels[camels.find(k) + 1]
+			goal = minf(goal, npcs[ahead].position.x - (2.5 if k == "camel3" else 3.6))
 		var x: float = npcs[k].position.x
 		if npc_walk[k] > 0.0:
 			if goal > x: npc_goal[k] = goal
-			var sp: float = npc_speed[k] * (1.35 if goal - x > 1.5 else 1.0)
+			# بنفس سرعة البطل، ويسرع شوي لو تأخر عشان الصف ما يتقطع (حركة الرجول تتبع السرعة)
+			var sp: float = speed * (1.3 if goal - x > 1.0 else 1.0)
 			npc_walk[k] = sp
 			(npcs[k].find_child("AnimationPlayer", true, false) as AnimationPlayer).speed_scale = sp / npc_speed[k]
 		elif goal > x + 0.4:
-			_npc_go(k, goal)
+			_npc_go(k, goal, speed)
 
 func _release(k: String) -> void:
 	npc_stand.erase(k)
@@ -1312,10 +1344,18 @@ func _update_play(delta: float) -> void:
 	if not controlled: return
 	_hud_buttons()
 	if phase == "intro" or has_meta("talking"): move_dir = 0.0   # ما يتحرك لين تخلص المحادثة
+	# نسى الحمول: يلف ويرجع خطوتين لحاله، وبعدين يقول سطره
+	if has_meta("back_to"):
+		if hero.position.x > float(get_meta("back_to")): move_dir = -1.0
+		else:
+			remove_meta("back_to"); move_dir = 0.0
+			_dialogue([{"who": NAME_HERO, "line": LINE_FORGOT}])
 	limit_x = 1000.0
 	if phase in ["intro", "walk", "dark"] and not lantern_on: limit_x = SABATS[0][0] + 1.2
 	elif phase in ["walk2", "greet", "load", "line"]: limit_x = HEAD_X + 2.0
 	if hero.position.x >= limit_x and move_dir > 0.0: move_dir = 0.0
+	# القافلة تمشي سوا: البطل ما يسبق الذلول بأكثر من كم خطوة (يوقف لين يلحقونه)
+	if phase == "depart" and move_dir > 0.0 and hero.position.x - npcs["camel3"].position.x > 2.5: move_dir = 0.0
 	if hero.position.x <= 0.3 and move_dir < 0.0: move_dir = 0.0
 
 ## صوت البلد بالليل: بدون ريح (ترجع برا البوابة بس)، صراصير ليل، نباح كلاب البلد بعيد،
@@ -1444,6 +1484,8 @@ func _process(delta: float) -> void:
 			if near_camel() != "": b.visible = true; lbl.text = "حمّل"
 			elif near_item() != null: b.visible = true; lbl.text = "احمل"
 			else: b.visible = false
+			if hx > LOAD_LIMIT and not has_meta("back_to") and not has_meta("talking"):
+				set_meta("back_to", hx - 1.4)
 			# الشايب يمر على الذلول وحدة وحدة يشد الحزام
 			if npc_walk["old"] == 0.0 and busy_want.has("old"):
 				strap_t -= delta

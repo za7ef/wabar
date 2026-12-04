@@ -70,6 +70,9 @@ func _process_modification() -> void:
 			var c := (rs + ls) * 0.5 + Vector3(arm_len * (0.72 - tug), -arm_len * 0.48, 0.0)
 			_arm(sk, "R", c + (rs - ls) * 0.18, w)
 			_arm(sk, "L", c + Vector3(0, arm_len * 0.08, 0) + (ls - rs) * 0.18, w)
+		"lead":
+			# ماسك الخطام: اليد اليمين لورا وتحت شوي، والحبل رايح لراس الذلول
+			_arm(sk, "R", rs + Vector3(-arm_len * 0.45, -arm_len * 0.62, -arm_len * 0.25), w)
 		"halter":
 			var a := t * 4.0
 			var c2 := mid + Vector3(arm_len * 0.75, arm_len * 0.05, 0.0)
