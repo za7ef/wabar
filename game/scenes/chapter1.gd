@@ -13,7 +13,7 @@ const PILE_A := 132.5        # مخزن الأحمال الأول
 const PILE_B := 158.5        # مخزن الأحمال الثاني
 const CAMEL_XS := [142.0, 145.6, 149.2, 152.8]
 const HEAD_X := 168.0
-const LINE_X := 156.6        # عبدالله يوقف هنا (قدّام الذلول الأخيرة) والشايب يكلّمه وجه لوجه        # راس القافلة
+var line_x := 156.6        # عبدالله يوقف هنا (قدّام الذلول الأخيرة) والشايب يكلّمه وجه لوجه        # راس القافلة
 const MOSQUE_X := 60.0
 const SUQ0 := 88.0           # رواق دكاكين (القيصرية كانت شرق الكوت)
 const SUQ1 := 110.0
@@ -102,7 +102,16 @@ var npc_look := {}
 var npc_idle_t := {}
 var npc_dir := {}          # الاسم -> الجهة (+١ شرق، -١ غرب)
 var npc_stand := {}        # الاسم -> زاوية الوقوف (اختياري)
-var npc_sit := {}          # الاسم -> جالس
+var npc_sit := {}          # الاسم -> جالس (يقعد على دكّة)
+var npc_sitmod := {}       # الاسم -> SitPose
+var npc_sitamt := {}       # ١ قاعد، ٠ واقف
+var npc_sitgoal := {}
+var npc_turning := {}      # يلف بخطوات (مو يدور مكانه)
+var npc_resit := {}        # يرجع يقعد بعد ما يلف لمكانه
+const SitPose := preload("res://anim/sit_pose.gd")
+## أهل البلد: نفس هياكل الدليلين بثياب بيض (ثوب حساوي) — النسخة الأولى من مجسّماتهم ضاعت قبل الرفع
+const TOWN_TEX := {"t_a": "res://npc/town_elder_tex.png", "t_c": "res://npc/town_elder_tex.png", "t_e": "res://npc/town_elder_tex.png",
+	"t_b": "res://npc/town_man_tex.png", "t_d": "res://npc/town_man_tex.png", "t_f": "res://npc/town_man_tex.png"}
 var camels := ["camel0", "camel1", "camel2", "camel3"]
 var camel_load := {}       # الذلول -> عدد أحمالها
 var camel_rest := 0.0      # لقطة الوقوف للذلول (الأرجل الأربع على الأرض)
@@ -371,9 +380,7 @@ func _fire(x: float, z: float) -> void:
 		fl.add_child(m)
 	var l := OmniLight3D.new(); l.light_color = Color(1.0, 0.55, 0.22); l.light_energy = 1.6; l.omni_range = 4.5
 	l.shadow_enabled = false; l.position = Vector3(0, 0.5, 0.2); root.add_child(l)
-	var snd := AudioStreamPlayer3D.new(); snd.stream = load("res://audio/fire_crackle.wav")
-	(snd.stream as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_FORWARD
-	(snd.stream as AudioStreamWAV).loop_end = (snd.stream as AudioStreamWAV).data.size() / 2
+	var snd := AudioStreamPlayer3D.new(); snd.stream = load("res://audio/fire_crackle.wav")   # التكرار مضبوط في ملف الاستيراد
 	snd.volume_db = -4.0; snd.unit_size = 1.6; snd.max_distance = 11.0; snd.autoplay = true
 	snd.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_SQUARE_DISTANCE   # يعلى لما تقرب من القاعدين ويختفي لما تبعد
 	root.add_child(snd)
@@ -513,11 +520,20 @@ func _npc(key: String, path: String, height: float, x: float, z: float, face: fl
 		for si in (mi as MeshInstance3D).get_surface_override_material_count():
 			var sm = (mi as MeshInstance3D).get_surface_override_material(si)
 			if sm is ShaderMaterial: sm.set_shader_parameter("sat", 0.38)
+	if TOWN_TEX.has(key):
+		var ttx: Texture2D = load(TOWN_TEX[key])
+		for mi in n.find_children("*", "MeshInstance3D", true, false):
+			for si in (mi as MeshInstance3D).get_surface_override_material_count():
+				var sm2 = (mi as MeshInstance3D).get_surface_override_material(si)
+				if sm2 is ShaderMaterial: sm2.set_shader_parameter("albedo_tex", ttx)
+	if npc_sit.get(key, false):
+		var sp = SitPose.new(); sk.add_child(sp); npc_sitmod[key] = sp
+		npc_sitamt[key] = 1.0; npc_sitgoal[key] = 1.0
 	for vi in n.find_children("*", "VisualInstance3D", true, false):
 		(vi as VisualInstance3D).layers = 3
 	var ap: AnimationPlayer = n.find_child("AnimationPlayer", true, false)
 	for an in ap.get_animation_list():
-		if an != "sit": ap.get_animation(an).loop_mode = Animation.LOOP_LINEAR
+		ap.get_animation(an).loop_mode = Animation.LOOP_LINEAR
 	StepAnim.of(self).add(n)   # ١٢ لقطة بالثانية مثل البطل
 	npcs[key] = n
 	npc_walk[key] = 0.0
@@ -556,9 +572,6 @@ func _npc_anim(key: String, walking: bool) -> void:
 	var ap: AnimationPlayer = npcs[key].find_child("AnimationPlayer", true, false)
 	var list := ap.get_animation_list()
 	if key.begins_with("camel"):
-		return
-	if npc_sit.get(key, false) and not walking:
-		ap.play("sit"); ap.seek(ap.get_animation("sit").length - 0.05, true); ap.pause()
 		return
 	var want := "walk" if walking else "idle"
 	if not list.has(want): want = list[0]
@@ -740,9 +753,9 @@ func _update_npcs(delta: float) -> void:
 			continue
 		ap.active = not far
 		if far: continue
-		if npc_walk[k] > 0.0 or npc_sit.get(k, false):
+		if npc_walk[k] > 0.0 or npc_sit.get(k, false) or npc_turning.get(k, false):
 			if npc_look.has(k) and npc_walk[k] > 0.0: npc_look[k].influence = move_toward(npc_look[k].influence, 0.0, delta * 2.0)
-			if not npc_sit.get(k, false): continue
+			if not npc_sit.get(k, false) and not npc_turning.get(k, false): continue
 		else:
 			npc_idle_t[k] -= delta
 			if npc_idle_t[k] <= 0.0:
@@ -763,10 +776,36 @@ func _update_npcs(delta: float) -> void:
 			var near := absf(npcs[k].position.x - hero.position.x) < 2.5 and phase != "intro"
 			if near and la.target_node.is_empty(): la.target_node = la.get_path_to(hero_head)
 			la.influence = move_toward(la.influence, 0.8 if near else 0.0, delta * 1.5)
-	# لفّة ناعمة للوجه نحو جهة المشي (أو زاوية الوقوف)
+	# القعدة والقومة: الحوض والفخذين يتحركون بمنحنى ناعم (ثانية تقريبًا) والصدر يميل لقدّام بنص القومة
+	for k in npc_sitmod:
+		var a0: float = npc_sitamt[k]
+		var a1: float = move_toward(a0, npc_sitgoal[k], delta / 1.1)
+		npc_sitamt[k] = a1
+		var sp = npc_sitmod[k]
+		sp.amount = smoothstep(0.0, 1.0, a1)
+		sp.lean = sin(a1 * PI) * 0.9 if a1 > 0.0 and a1 < 1.0 else 0.0
+		# بعد ما يرجع يلف لمكانه: يقعد
+		if npc_resit.get(k, false) and not npc_turning.get(k, false) and absf(angle_difference(npcs[k].rotation.y, deg_to_rad(_yaw(k, npc_dir[k], true)))) < 0.05:
+			npc_resit.erase(k); npc_sitgoal[k] = 1.0
+	# الالتفات: الماشي يلف لجهة المشي بنعومة؛ الواقف يلف بخطوات صغيرة (رجليه تتحرك، مو يدور مثل الكرسي)
 	for k in npcs:
 		var target := deg_to_rad(_yaw(k, npc_dir[k], npc_walk[k] <= 0.0))
-		npcs[k].rotation.y = lerp_angle(npcs[k].rotation.y, target, 1.0 - exp(-delta * 4.0))
+		if k in camels or npc_walk[k] > 0.0:
+			npcs[k].rotation.y = lerp_angle(npcs[k].rotation.y, target, 1.0 - exp(-delta * 4.0))
+			continue
+		if npc_sitamt.get(k, 0.0) > 0.0: continue   # القاعد ما يلف قبل ما يقوم
+		var diff := angle_difference(npcs[k].rotation.y, target)
+		var ap2: AnimationPlayer = npcs[k].find_child("AnimationPlayer", true, false)
+		if absf(diff) > 0.03:
+			if not npc_turning.get(k, false):
+				npc_turning[k] = true
+				ap2.play("walk", 0.25); ap2.speed_scale = 0.6
+			npcs[k].rotation.y += clampf(diff, -deg_to_rad(120.0) * delta, deg_to_rad(120.0) * delta)
+		elif npc_turning.get(k, false):
+			npcs[k].rotation.y = target
+			npc_turning[k] = false
+			ap2.speed_scale = 1.0
+			_npc_anim(k, false)
 	# الذلول واقفة بمكانها لكنها حيّة: كل وحدة على كيفها
 	for ck in camels:
 		if npc_walk[ck] > 0.0 or not camel_bones.has(ck): continue
@@ -880,7 +919,9 @@ func _load_on_camel(it, ck: String) -> void:
 	it["state"] = "loaded"
 	camel_load[ck] = slot + 1
 	loaded += 1
-	_sfx_once("sack_drop_%d" % (loaded % 3), -6.0)
+	# حمل على الشداد: «همّة» قماش/خيش ناعمة، مو خبطة على خشب
+	_sfx_once("sack_soft_%d" % (loaded % 3), -7.0)
+	_play_rand("cloth_", 4, -16.0, -12.0)
 	if it["kind"] == "qirba": _sfx_once("water_slosh_0", -10.0)
 	if loaded >= total_items:
 		_set_phase("line")
@@ -936,11 +977,63 @@ func _hint(t: String, hold := 5.0) -> void:
 	if hold > 0.0:
 		tw.tween_interval(hold); tw.tween_property(hint, "modulate:a", 0.0, 0.8)
 
-func _say(who: String, line: String, hold: float) -> void:
+## الحوار: يمشي لحاله سطر سطر، وكل ضغطة على الشاشة تنقل للسطر اللي بعده.
+## البطل ما يتحرك لين تخلص المحادثة. السطر ممكن ينتظر شرط (مثلًا: لين يقوم القاعد ويلف).
+var dlg: Array = []
+var dlg_i := -1
+var dlg_t := 0.0
+var dlg_wait := false
+var dlg_done := Callable()
+var dlg_frame := -1
+
+func _show_line(who: String, line: String) -> void:
 	assert(FUSHA.has(line), "سطر بدون ترجمة فصحى: " + line)
 	sub.text = "[center][color=#d8a45e]%s:[/color] %s[/center]" % [who, FUSHA.get(line, line)]
-	var tw := create_tween()
-	tw.tween_property(sub, "modulate:a", 1.0, 0.4); tw.tween_interval(hold); tw.tween_property(sub, "modulate:a", 0.0, 0.6)
+	sub.modulate.a = 0.0
+	create_tween().tween_property(sub, "modulate:a", 1.0, 0.2)
+
+func _dialogue(entries: Array, done := Callable()) -> void:
+	dlg = entries; dlg_i = -1; dlg_done = done
+	dlg_frame = Engine.get_process_frames()   # نفس الضغطة اللي فتحت الحوار (زر «تحدّث») ما تتخطّى أول سطر
+	set_meta("talking", true)
+	_dlg_next()
+
+func _dlg_next() -> void:
+	dlg_i += 1
+	if dlg_i >= dlg.size():
+		dlg_i = -1; dlg = []
+		create_tween().tween_property(sub, "modulate:a", 0.0, 0.4)
+		remove_meta("talking")
+		if dlg_done.is_valid(): dlg_done.call()
+		return
+	var e: Dictionary = dlg[dlg_i]
+	dlg_wait = e.has("wait")
+	if not dlg_wait: _dlg_show(e)
+
+func _dlg_show(e: Dictionary) -> void:
+	dlg_wait = false
+	if e.has("on"): (e["on"] as Callable).call()
+	_show_line(e["who"], e["line"])
+	# مدة السطر على قد طوله (تكفي للقراءة)
+	dlg_t = maxf(2.4, FUSHA.get(e["line"], e["line"]).length() * 0.075 + 1.2)
+
+func _update_dialogue(delta: float) -> void:
+	if dlg_i < 0: return
+	var e: Dictionary = dlg[dlg_i]
+	if dlg_wait:
+		if (e["wait"] as Callable).call(): _dlg_show(e)
+		return
+	dlg_t -= delta
+	if dlg_t <= 0.0: _dlg_next()
+
+## ضغطة على الشاشة (أو زر الفأرة) أثناء الحوار: السطر اللي بعده على طول
+func skip_line() -> void:
+	if dlg_i >= 0 and not dlg_wait and Engine.get_process_frames() > dlg_frame + 1: _dlg_next()
+
+func _input(e: InputEvent) -> void:
+	if dlg_i < 0: return
+	if (e is InputEventScreenTouch and e.pressed) or (e is InputEventMouseButton and e.pressed):
+		skip_line()
 
 ## أقرب واحد من أهل البلد للبطل (أقل من ١٫٦ م)
 func near_town() -> String:
@@ -973,17 +1066,18 @@ func talk() -> void:
 	var lines: Array = TOWN_TALK[k]
 	var i: int = talk_i.get(k, 0)
 	talk_i[k] = (i + 1) % lines.size()
-	set_meta("talking", true)
 	var keep = npc_stand.get(k)
 	_converse(k, "hero")
-	_say(NAME_HERO, lines[i][0], 1.6)
-	var tw := create_tween()
-	tw.tween_interval(2.4)
-	tw.tween_callback(func(): _say(TOWN_NAMES[k], lines[i][1], 3.6))
-	tw.tween_interval(4.4)
-	tw.tween_callback(func():
-		remove_meta("talking"); cam_focus = null
-		if keep != null: npc_stand[k] = keep)
+	cam_focus = null   # الكاميرا تبقى على البطل (هو واقف جنبه)
+	npc_resit.erase(k)
+	if npc_sit.get(k, false): npc_sitgoal[k] = 0.0   # يقوم من جلسته أول، وبعدين يلف
+	var ready := func() -> bool:
+		return npc_sitamt.get(k, 0.0) <= 0.0 and not npc_turning.get(k, false)
+	_dialogue([{"who": NAME_HERO, "line": lines[i][0]},
+		{"who": TOWN_NAMES[k], "line": lines[i][1], "wait": ready}],
+		func():
+			if keep != null: npc_stand[k] = keep
+			if npc_sit.get(k, false): npc_resit[k] = true)   # يلف لمكانه وبعدين يقعد
 
 func toggle_lantern() -> void:
 	lantern_on = not lantern_on
@@ -1025,8 +1119,10 @@ func _set_phase(p: String) -> void:
 		"line":
 			hud._b["act"].visible = false
 			_hint("", 0.01)
-			_npc_go("philby", LINE_X)
-			_npc_go("old", LINE_X - 1.3)
+			# الكلام يصير عند البطل (جنب آخر ذلول حمّلها)، مو بمكان ثاني: الشايب وعبدالله يمشون له
+			line_x = clampf(hero.position.x + 2.6, PILE_A + 2.0, HEAD_X - 1.0)
+			_npc_go("philby", line_x)
+			_npc_go("old", line_x - 1.3)
 		"depart":
 			cam_focus = null
 			create_tween().tween_property(sub, "modulate:a", 0.0, 0.4)
@@ -1095,7 +1191,7 @@ func _ready() -> void:
 	for d in town:
 		npc_sit[d[0]] = d[5]
 		npc_stand[d[0]] = d[4]
-		_npc(d[0], "res://npc/%s.glb" % d[1], randf_range(1.66, 1.74), d[2], d[3], 1.0)
+		_npc(d[0], "res://npc/%s.glb" % ("old_guide" if d[1] == "town_elder" else "young_guide"), randf_range(1.66, 1.74), d[2], d[3], 1.0)
 		if d[5]:   # دكّة طين يقعد عليها (مثل دكاك البيوت الحساوية)
 			var bn := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(0.9, 0.42, 0.7); bn.mesh = bm
 			bn.material_override = _mud(MUD_DARK); bn.position = Vector3(d[2], 0.21, d[3] - 0.12); add_child(bn)
@@ -1116,16 +1212,19 @@ func _update_play(delta: float) -> void:
 	super._update_play(delta)
 	if not controlled: return
 	_hud_buttons()
-	if phase == "intro": move_dir = 0.0
+	if phase == "intro" or has_meta("talking"): move_dir = 0.0   # ما يتحرك لين تخلص المحادثة
 	limit_x = 1000.0
 	if phase in ["intro", "walk", "dark"] and not lantern_on: limit_x = SABATS[0][0] + 1.2
 	elif phase in ["walk2", "greet", "load", "line"]: limit_x = HEAD_X + 2.0
 	if hero.position.x >= limit_x and move_dir > 0.0: move_dir = 0.0
 	if hero.position.x <= 0.3 and move_dir < 0.0: move_dir = 0.0
 
-## صوت البلد بالليل: بدون ريح (ترجع برا البوابة بس)، صراصير ليل، وعوي ذيب بعيد نادر
-var wolf_t := randf_range(50.0, 90.0)
+## صوت البلد بالليل: بدون ريح (ترجع برا البوابة بس)، صراصير ليل، نباح كلاب البلد بعيد،
+## وعوي ذيب خفيف وبعيد ومتقطع (تسجيلات حقيقية CC0: felix.blume 705299 للكلاب، betchkal 500646 للذيب)
+var wolf_t := randf_range(28.0, 45.0)
 var wolf: AudioStreamPlayer
+var dog_t := randf_range(7.0, 12.0)
+var dog: AudioStreamPlayer
 func _town_sound(delta: float) -> void:
 	var out := clampf((hero.position.x - GATE_X) / 12.0, 0.0, 1.0)
 	if amb: amb.volume_db = lerpf(-80.0, -14.0, out)
@@ -1135,13 +1234,23 @@ func _town_sound(delta: float) -> void:
 	cricket_t = minf(cricket_t, 3.5)   # الصراصير أكثف داخل البلد
 	wolf_t -= delta
 	if wolf_t <= 0.0:
-		wolf_t = randf_range(110.0, 200.0)   # نادر: مرة كل دقيقتين لثلاث
+		wolf_t = randf_range(70.0, 120.0)   # متقطع: مرة كل دقيقة لدقيقتين
 		if wolf == null:
 			wolf = AudioStreamPlayer.new(); add_child(wolf)
 		wolf.stream = load("res://audio/wolf_howl_%d.wav" % (randi() % 2))
-		wolf.volume_db = randf_range(-27.0, -23.0)
+		wolf.volume_db = randf_range(-22.0, -18.0)
 		wolf.pitch_scale = randf_range(0.95, 1.03)
 		wolf.play()
+	# كلاب البلد تنبح بعيد بين حين وحين، وتخف برا البوابة
+	dog_t -= delta
+	if dog_t <= 0.0:
+		dog_t = randf_range(30.0, 55.0)
+		if dog == null:
+			dog = AudioStreamPlayer.new(); add_child(dog)
+		dog.stream = load("res://audio/dog_bark_%d.wav" % (randi() % 3))
+		dog.volume_db = randf_range(-19.0, -15.0) - out * 10.0
+		dog.pitch_scale = randf_range(0.96, 1.04)
+		dog.play()
 
 func _sabat_dark(hx: float) -> float:
 	var v := 0.0
@@ -1153,6 +1262,7 @@ func _process(delta: float) -> void:
 	super._process(delta)
 	phase_t += delta
 	_town_sound(delta)
+	_update_dialogue(delta)
 	if hero_head: hero_head.global_position = hero.global_position + Vector3(0, 1.55, 0)
 	# الشخصيات والذلول كلها تتحدث بلقطات ثابتة (StepAnim) مثل البطل
 	var sdt := StepAnim.of(self).step_dt
@@ -1199,18 +1309,13 @@ func _process(delta: float) -> void:
 			if arrived and not has_meta("greeted") and hx > MEET_X - 6.0:
 				set_meta("greeted", phase_t)
 				_converse("old", "philby")
-				_say(NAME_OLD, GREET_OLD, 2.2)
-			if has_meta("greeted"):
-				var g: float = get_meta("greeted")
-				if phase_t > g + 3.2 and not has_meta("replied"):
-					set_meta("replied", true)
-					_say(NAME_PHILBY, GREET_PHILBY, 2.6)
-				if phase_t > g + 7.0:
-					_release("old"); _release("philby")
-					_npc_go("philby", HEAD_X)
-					_npc_go("old", PILE_A + 3.0)
-					_npc_go("young", PILE_B - 3.0)
-					_set_phase("load")
+				_dialogue([{"who": NAME_OLD, "line": GREET_OLD}, {"who": NAME_PHILBY, "line": GREET_PHILBY}],
+					func():
+						_release("old"); _release("philby")
+						_npc_go("philby", HEAD_X)
+						_npc_go("old", PILE_A + 3.0)
+						_npc_go("young", PILE_B - 3.0)
+						_set_phase("load"))
 		"load":
 			var b = hud._b["act"]
 			var lbl: Label = b.get_child(0)
@@ -1223,12 +1328,13 @@ func _process(delta: float) -> void:
 				young_t = randf_range(14.0, 24.0)
 				_npc_go("young", CAMEL_XS[randi() % CAMEL_XS.size()] + randf_range(-1.6, -1.2))
 		"line":
-			var at: bool = npc_walk["old"] == 0.0 and npc_walk["philby"] == 0.0 and absf(npcs["old"].position.x - (LINE_X - 1.3)) < 0.05
-			if at: _converse("old", "philby")
-			if at and phase_t > 1.0 and not has_meta("said"):
-				set_meta("said", phase_t)
-				_say(NAME_OLD, LINE_OLD, 5.0)
-			if has_meta("said") and phase_t > float(get_meta("said")) + 8.5: _set_phase("depart")
+			if not has_meta("said"):
+				var at: bool = npc_walk["old"] == 0.0 and npc_walk["philby"] == 0.0 and absf(npcs["old"].position.x - (line_x - 1.3)) < 0.05
+				if at and phase_t > 1.0:
+					set_meta("said", true)
+					_converse("old", "philby")
+					cam_focus = (hx + line_x) * 0.5   # البطل والشايب وعبدالله في نفس اللقطة
+					_dialogue([{"who": NAME_OLD, "line": LINE_OLD}], func(): _set_phase("depart"))
 		"depart":
 			if hx > END_X: _set_phase("end")
 	# الذلول ترغي بين حين وحين (تسجيل حقيقي)
