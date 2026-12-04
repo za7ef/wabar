@@ -12,7 +12,8 @@ const MEET_X := 127.0        # عبدالله (فيلبي) ينتظر هنا
 const PILE_A := 132.5        # مخزن الأحمال الأول
 const PILE_B := 158.5        # مخزن الأحمال الثاني
 const CAMEL_XS := [142.0, 145.6, 149.2, 152.8]
-const HEAD_X := 168.0        # راس القافلة
+const HEAD_X := 168.0
+const LINE_X := 156.6        # عبدالله يوقف هنا (قدّام الذلول الأخيرة) والشايب يكلّمه وجه لوجه        # راس القافلة
 const MOSQUE_X := 60.0
 const SUQ0 := 88.0           # رواق دكاكين (القيصرية كانت شرق الكوت)
 const SUQ1 := 110.0
@@ -28,6 +29,65 @@ const GREET_OLD := "السلام عليكم."
 const GREET_PHILBY := "وعليكم السلام ورحمة الله."
 const NAME_OLD := "الدليل الشايب"
 const NAME_PHILBY := "عبدالله"
+const NAME_HERO := "الدليل"
+
+## كلام أهل الهفوف (لهجة حساوية قديمة): قبل فجر ٧ يناير ١٩٣٢، برد، وقبل رمضان بيوم أو يومين.
+## كل سطر يا يخدم القصة (رمل، ماي، آبار، القافلة) يا سوالف عادية. يدور بالترتيب مع كل ضغطة.
+const TOWN_NAMES := {"t_a": "شايب من الهفوف", "t_b": "رجّال من الهفوف", "t_c": "شايب رايح للمسجد",
+	"t_d": "رجّال من السوق", "t_e": "شايب من السوق", "t_f": "حارس البوابة"}
+const TOWN_TALK := {
+	"t_a": [["السلام عليكم يا عم.", "وعليكم السلام. قرّب تدفّا، البرد اليوم يقص العظم."],
+		["الله يجزاك خير، القافلة ما تنتظر.", "إيه، دريت إنكم طالعين الصبح. الله يكتب لكم السلامة."],
+		["تقول الهلال قريب؟", "ما بقى على رمضان إلا يوم ولا يومين. ترقّبوا الهلال لا صرتوا بالرمل."]],
+	"t_b": [["صبّحك الله بالخير.", "وصبّحك بالنور. تبي فنجال قبل لا تمشي؟"],
+		["الضباب ثقيل الليلة.", "كذا الحسا بالشتا، يطلع من النخل ويغطي الدروب لين تطلع الشمس."],
+		["القِرب مليانة من عيون الحسا.", "ماي الحسا عذب، بس اللي قدّامكم آبار بعيدة عن بعض. دارِ على الماي."]],
+	"t_c": [["السلام عليكم.", "وعليكم السلام. الفجر قرّب، صلّ وامشِ على بركة الله."],
+		["ادعُ لنا يا عم.", "الله يحفظكم ويردّكم لأهلكم سالمين."]],
+	"t_d": [["الله بالخير.", "الله يحييك. الدكاكين ما فتحت، اللي تبيه اصبر عليه لين الضحى."],
+		["القافلة بتطلع مع الفجر.", "سمعنا إن ابن جلوي أمر لكم برفاقة من آل مرة. هم أخبر الناس بالرمل."],
+		["عسى ما جاكم برد مثل هالسنة.", "البرد ما يضرّ، الضرّ في الصيف. انتم محظوظين إنكم طالعين بالشتا."]],
+	"t_e": [["السلام عليكم يا عم.", "وعليكم السلام يا وليدي. الرمل ما يمزح، البير هناك تدوّر عليه أيام."],
+		["وش توصينا؟", "أبوي يقول: اللي يدري وين البير ما يضيع، واللي ما يدري يتبع دليله."],
+		["الله يعيننا.", "الله يعينكم، رمضان جاي وأنتم بالرمل."]],
+	"t_f": [["السلام عليكم.", "وعليكم السلام. الباب مفتوح لكم بأمر الأمير."],
+		["وش بعد البوابة؟", "النخل والسواقي شوي، وبعدها الرمل وما فيه ظل."]]}
+var talk_i := {}
+## الترجمة: الصوت باللهجة (حساوي لأهل البلد، بدوي للأدلّة)، والترجمة على الشاشة بالفصحى دائمًا
+const FUSHA := {
+	"وعليكم السلام ورحمة الله.": "وعليكم السلام ورحمة الله.",
+	"يا طويل العمر، الرمل ما يرحم، اللي يتعدّى الماي ما يرجع له.": "أطال الله عمرك، إن الرمل لا يرحم، ومن تجاوز الماء لا يعود إليه.",
+	"السلام عليكم يا عم.": "السلام عليكم يا عمّ.",
+	"وعليكم السلام. قرّب تدفّا، البرد اليوم يقص العظم.": "وعليكم السلام. اقترب واستدفئ، فبرد اليوم ينفذ إلى العظم.",
+	"الله يجزاك خير، القافلة ما تنتظر.": "جزاك الله خيرًا، لكن القافلة لا تنتظر.",
+	"إيه، دريت إنكم طالعين الصبح. الله يكتب لكم السلامة.": "نعم، علمت أنكم راحلون في الصباح. كتب الله لكم السلامة.",
+	"تقول الهلال قريب؟": "أتظن أن الهلال قريب؟",
+	"ما بقى على رمضان إلا يوم ولا يومين. ترقّبوا الهلال لا صرتوا بالرمل.": "لم يبقَ على رمضان إلا يوم أو يومان. ترقّبوا الهلال إذا صرتم في الرمل.",
+	"صبّحك الله بالخير.": "صبّحك الله بالخير.",
+	"وصبّحك بالنور. تبي فنجال قبل لا تمشي؟": "وصبّحك بالنور. أتريد فنجان قهوة قبل أن تمضي؟",
+	"الضباب ثقيل الليلة.": "الضباب كثيف الليلة.",
+	"كذا الحسا بالشتا، يطلع من النخل ويغطي الدروب لين تطلع الشمس.": "هكذا الأحساء في الشتاء، يصعد الضباب من النخيل ويغطي الطرق حتى تطلع الشمس.",
+	"القِرب مليانة من عيون الحسا.": "القِرب مملوءة من عيون الأحساء.",
+	"ماي الحسا عذب، بس اللي قدّامكم آبار بعيدة عن بعض. دارِ على الماي.": "ماء الأحساء عذب، لكن الآبار أمامكم متباعدة. فحافظ على الماء.",
+	"السلام عليكم.": "السلام عليكم.",
+	"وعليكم السلام. الفجر قرّب، صلّ وامشِ على بركة الله.": "وعليكم السلام. اقترب الفجر، فصلِّ ثم امضِ على بركة الله.",
+	"ادعُ لنا يا عم.": "ادعُ لنا يا عمّ.",
+	"الله يحفظكم ويردّكم لأهلكم سالمين.": "حفظكم الله وردّكم إلى أهلكم سالمين.",
+	"الله بالخير.": "صباح الخير.",
+	"الله يحييك. الدكاكين ما فتحت، اللي تبيه اصبر عليه لين الضحى.": "حيّاك الله. الدكاكين لم تُفتح بعد، فإن أردت شيئًا فانتظر حتى الضحى.",
+	"القافلة بتطلع مع الفجر.": "القافلة ستخرج مع الفجر.",
+	"سمعنا إن ابن جلوي أمر لكم برفاقة من آل مرة. هم أخبر الناس بالرمل.": "سمعنا أن ابن جلوي أمر لكم برفقة من آل مرة، وهم أعرف الناس بالرمل.",
+	"عسى ما جاكم برد مثل هالسنة.": "أرجو ألا يصيبكم برد كبرد هذه السنة.",
+	"البرد ما يضرّ، الضرّ في الصيف. انتم محظوظين إنكم طالعين بالشتا.": "البرد لا يضرّ، وإنما الضرر في الصيف. أنتم محظوظون لأنكم ترحلون في الشتاء.",
+	"وعليكم السلام يا وليدي. الرمل ما يمزح، البير هناك تدوّر عليه أيام.": "وعليكم السلام يا بنيّ. الرمل لا يمزح، فالبئر هناك تبحث عنها أيامًا.",
+	"وش توصينا؟": "بماذا توصينا؟",
+	"أبوي يقول: اللي يدري وين البير ما يضيع، واللي ما يدري يتبع دليله.": "كان أبي يقول: من يعرف مكان البئر لا يضيع، ومن لا يعرف فليتبع دليله.",
+	"الله يعيننا.": "أعاننا الله.",
+	"الله يعينكم، رمضان جاي وأنتم بالرمل.": "أعانكم الله، فرمضان قادم وأنتم في الرمل.",
+	"وعليكم السلام. الباب مفتوح لكم بأمر الأمير.": "وعليكم السلام. الباب مفتوح لكم بأمر الأمير.",
+	"وش بعد البوابة؟": "ماذا بعد البوابة؟",
+	"النخل والسواقي شوي، وبعدها الرمل وما فيه ظل.": "قليل من النخيل والسواقي، ثم الرمل ولا ظلّ فيه.",
+}
 const LINE_OLD := "يا طويل العمر، الرمل ما يرحم، اللي يتعدّى الماي ما يرجع له."
 
 var phase := "intro"       # intro, walk, dark, walk2, greet, load, line, depart, end
@@ -46,6 +106,13 @@ var npc_sit := {}          # الاسم -> جالس
 var camels := ["camel0", "camel1", "camel2", "camel3"]
 var camel_load := {}       # الذلول -> عدد أحمالها
 var camel_rest := 0.0      # لقطة الوقوف للذلول (الأرجل الأربع على الأرض)
+## مشي الذلول: «رهوان» (الرجلين اللي بنفس الجنب يتحركون سوا)، خطوة طويلة بطيئة، وراس يهز مرتين بالدورة
+const CAMEL_LEGS := {"FL": ["bone_32", "tripo__0_Left_Limb_1", "tripo__0_Left_Limb_3"], "HL": ["bone_37", "tripo__1_Left_Limb_0", "tripo__1_Left_Limb_3"],
+	"FR": ["bone_27", "tripo__0_Right_Limb_1", "tripo__0_Right_Limb_3"], "HR": ["tripo__1_Right_Limb_0", "tripo__1_Right_Limb_1", "tripo__1_Right_Limb_4"]}
+const PACE_SWING := 0.28   # زاوية الورك (راديان)
+const PACE_DUTY := 0.62    # نسبة الوقت والرجل على الأرض
+const CAMEL_BONES := ["bone_32", "bone_37", "bone_27", "tripo__1_Right_Limb_0", "tripo__0_Left_Limb_1", "tripo__1_Left_Limb_0", "tripo__0_Right_Limb_1", "tripo__1_Right_Limb_1",
+	"tripo__Root", "tripo__Spine_0", "tripo__Head_0", "tripo__Head_1", "tripo__Head_2", "tripo__Head_3", "bone_47", "bone_48", "tripo__1_Left_Limb_1", "tripo__1_Left_Limb_2"]
 var camel_bones := {}      # الذلول -> [هيكل، عظم الراس، دوران الراس الأصلي، طور الحركة]
 var ropes: Array = []      # حبال القطار بين الذلول
 var hero_head: Node3D
@@ -307,25 +374,27 @@ func _fire(x: float, z: float) -> void:
 	var snd := AudioStreamPlayer3D.new(); snd.stream = load("res://audio/fire_crackle.wav")
 	(snd.stream as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_FORWARD
 	(snd.stream as AudioStreamWAV).loop_end = (snd.stream as AudioStreamWAV).data.size() / 2
-	snd.volume_db = -9.0; snd.unit_size = 3.0; snd.max_distance = 18.0; snd.autoplay = true
+	snd.volume_db = -4.0; snd.unit_size = 1.6; snd.max_distance = 11.0; snd.autoplay = true
+	snd.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_SQUARE_DISTANCE   # يعلى لما تقرب من القاعدين ويختفي لما تبعد
 	root.add_child(snd)
 	fires.append([l, fl, randf() * 10.0])
 
 ## بوابة البلد: سور طين بأبراج دائرية، والبوابة بعتبة خشب مستوية
 func _gate(gx: float) -> void:
+	# السور والأبراج ورا مسار القافلة، والجسر فوقها: يمرّون تحته بدون ما يدخلون بالطين
 	var wall_h := 5.6
-	_bx(Vector3(4.0, wall_h, 1.2), Vector3(gx - 3.5, wall_h * 0.5, -1.9), _mud(MUD))
-	_bx(Vector3(4.0, wall_h, 1.2), Vector3(gx + 3.5, wall_h * 0.5, -1.9), _mud(MUD))
+	_bx(Vector3(4.0, wall_h, 1.2), Vector3(gx - 3.5, wall_h * 0.5, -3.5), _mud(MUD))
+	_bx(Vector3(4.0, wall_h, 1.2), Vector3(gx + 3.5, wall_h * 0.5, -3.5), _mud(MUD))
 	var pr := PrismMesh.new(); pr.size = Vector3(0.36, 0.38, 0.16)
 	for k in int(11.0 / 0.55):
-		_piece(pr, Vector3(gx - 5.4 + k * 0.55, wall_h + 0.19, -1.3), _mud(MUD))
-	_tower(gx - 2.4, -2.4, 1.5, 7.4)
-	_tower(gx + 2.4, -2.4, 1.5, 7.4)
-	_bx(Vector3(6.4, 1.6, 3.4), Vector3(gx, 5.0, -0.9), _mud(MUD_DARK))   # الجسر فوق البوابة
-	var lc := CylinderMesh.new(); lc.top_radius = 0.1; lc.bottom_radius = 0.1; lc.height = 3.4; lc.radial_segments = 6
+		_piece(pr, Vector3(gx - 5.4 + k * 0.55, wall_h + 0.19, -2.9), _mud(MUD))
+	_tower(gx - 2.4, -4.2, 1.5, 7.4)
+	_tower(gx + 2.4, -4.2, 1.5, 7.4)
+	_bx(Vector3(6.4, 1.6, 5.2), Vector3(gx, 5.0, -1.8), _mud(MUD_DARK))   # الجسر فوق البوابة
+	var lc := CylinderMesh.new(); lc.top_radius = 0.1; lc.bottom_radius = 0.1; lc.height = 5.2; lc.radial_segments = 6
 	for k in 9:
-		_piece(lc, Vector3(gx - 1.6 + k * 0.4, 4.15, -0.9), _flat(WOOD), Vector3(90, 0, 0))
-	_bx(Vector3(0.14, 3.6, 1.6), Vector3(gx - 1.5, 1.8, -1.2), _flat(WOOD), Vector3(0, -12, 0))   # مصراع مفتوح
+		_piece(lc, Vector3(gx - 1.6 + k * 0.4, 4.15, -1.8), _flat(WOOD), Vector3(90, 0, 0))
+	_bx(Vector3(0.14, 3.6, 1.6), Vector3(gx - 1.5, 1.8, -2.9), _flat(WOOD), Vector3(0, -12, 0))   # مصراع مفتوح
 
 ## ساقية ري بين النخل (عيون الأحساء وسواقيها)
 func _channel(a: float, b: float, z: float) -> void:
@@ -362,7 +431,7 @@ func _build_set() -> void:
 		_bx(Vector3(1.9, 0.22, 0.2), Vector3(px, 2.3, -3.0), _flat(WOOD.darkened(0.2)))
 	for px in [124.0, 149.0, 171.0]:
 		_palm(px, -6.4 + randf_range(-0.3, 0.3), randf_range(5.6, 6.8), randf_range(-6, 6))
-	_row(GROVE0 - 4.0, GROVE0, -2.6, 3.5, 4.0, 6)
+	_row(GROVE0 - 4.0, GROVE0, -4.6, 3.5, 4.0, 6)   # ورا مسار القافلة (z -1.5) عشان ما تدخل الذلول بالجدار
 	# نخل داخل البلد مع ساقية
 	var x := GROVE0
 	while x < GATE_X - 4.0:
@@ -449,6 +518,7 @@ func _npc(key: String, path: String, height: float, x: float, z: float, face: fl
 	var ap: AnimationPlayer = n.find_child("AnimationPlayer", true, false)
 	for an in ap.get_animation_list():
 		if an != "sit": ap.get_animation(an).loop_mode = Animation.LOOP_LINEAR
+	StepAnim.of(self).add(n)   # ١٢ لقطة بالثانية مثل البطل
 	npcs[key] = n
 	npc_walk[key] = 0.0
 	npc_dir[key] = face
@@ -486,9 +556,6 @@ func _npc_anim(key: String, walking: bool) -> void:
 	var ap: AnimationPlayer = npcs[key].find_child("AnimationPlayer", true, false)
 	var list := ap.get_animation_list()
 	if key.begins_with("camel"):
-		ap.play(list[0], 0.4)
-		if not walking:
-			ap.seek(camel_rest, true); ap.pause()
 		return
 	if npc_sit.get(key, false) and not walking:
 		ap.play("sit"); ap.seek(ap.get_animation("sit").length - 0.05, true); ap.pause()
@@ -509,25 +576,139 @@ func _camel_rest_pose() -> void:
 	for i in sk.get_bone_count():
 		if sk.get_bone_name(i).ends_with("_Limb_3"): feet.append(i)
 	var best := 1e9
-	for k in 24:
-		var tt := an.length * k / 24.0
+	for k in 96:
+		var tt := an.length * k / 96.0
 		ap.seek(tt, true)
 		var xs := []
 		var ymax := 0.0
 		for f in feet:
 			var o := sk.get_bone_global_pose(f).origin
 			xs.append(o.z); ymax = maxf(ymax, o.y)
-		var spread: float = absf(xs[0] - xs[1]) + absf(xs[2] - xs[3]) + ymax * 4.0 if xs.size() == 4 else ymax
+		var spread: float = (absf(xs[0] - xs[1]) + absf(xs[2] - xs[3])) * 0.2 + ymax * 10.0 if xs.size() == 4 else ymax   # الأهم: الأربع على الأرض
 		if spread < best: best = spread; camel_rest = tt
 	for ck in camels:
 		var csk: Skeleton3D = npcs[ck].find_children("*", "Skeleton3D", true, false)[0]
 		var hb := csk.find_bone("tripo__Head_0")
-		camel_bones[ck] = [csk, hb, csk.get_bone_pose_rotation(hb) if hb >= 0 else Quaternion(), randf() * 20.0]
 		_npc_anim(ck, false)
+		var cap: AnimationPlayer = npcs[ck].find_child("AnimationPlayer", true, false)
+		cap.stop(); csk.reset_bone_poses(); csk.force_update_all_bone_transforms()   # وقفة الربط الأصلية: الأربع على الأرض
+		var bd := {}
+		for bn in CAMEL_BONES:
+			var bi := csk.find_bone(bn)
+			if bi < 0: continue
+			bd[bn] = [bi, csk.get_bone_pose_rotation(bi), csk.get_bone_global_pose(bi).basis.get_rotation_quaternion().inverse()]
+		# معايرة: أي اتجاه دوران يقدّم الرجل، وأي اتجاه يرفع القدم، وطول الرجل
+		var cal := {}
+		for lg in CAMEL_LEGS:
+			var hip := csk.find_bone(CAMEL_LEGS[lg][0]); var kn := csk.find_bone(CAMEL_LEGS[lg][1]); var ft := csk.find_bone(CAMEL_LEGS[lg][2])
+			var f0 := csk.get_bone_global_pose(ft).origin
+			var leg_len := csk.get_bone_global_pose(hip).origin.distance_to(f0)
+			var q0 := csk.get_bone_pose_rotation(hip)
+			csk.set_bone_pose_rotation(hip, q0 * Quaternion((bd[CAMEL_LEGS[lg][0]][2] * Vector3.RIGHT).normalized(), 0.15))
+			csk.force_update_all_bone_transforms()
+			var hs := -signf(csk.get_bone_global_pose(ft).origin.z - f0.z)   # + يقدّم (−Z)
+			csk.set_bone_pose_rotation(hip, q0)
+			var k0 := csk.get_bone_pose_rotation(kn)
+			csk.set_bone_pose_rotation(kn, k0 * Quaternion((bd[CAMEL_LEGS[lg][1]][2] * Vector3.RIGHT).normalized(), 0.3))
+			csk.force_update_all_bone_transforms()
+			var ks := signf(csk.get_bone_global_pose(ft).origin.y - f0.y)
+			csk.set_bone_pose_rotation(kn, k0); csk.force_update_all_bone_transforms()
+			cal[lg] = [hs if hs != 0.0 else 1.0, ks if ks != 0.0 else 1.0, leg_len]
+		camel_bones[ck] = {"sk": csk, "b": bd, "ph": randf() * 20.0, "cal": cal, "gait": randf(),
+			"yaw": 0.0, "pitch": 0.0, "ty": 0.0, "tp": 0.0, "look_t": randf_range(1.0, 6.0),
+			"chew": randf_range(0.0, 4.0), "tail_t": randf_range(2.0, 8.0), "tail": 0.0,
+			"leg_t": randf_range(6.0, 20.0), "leg": -1.0, "shift": randf_range(0.0, 6.0)}
+
+## دوران عظم حول محور بإحداثيات المجسّم (X جنب، Y فوق) فوق وضعه الأصلي
+func _cb_rot(c: Dictionary, bn: String, axis: Vector3, ang: float, q_extra := Quaternion()) -> void:
+	if not c["b"].has(bn): return
+	var d: Array = c["b"][bn]
+	(c["sk"] as Skeleton3D).set_bone_pose_rotation(d[0], d[1] * Quaternion((d[2] * axis).normalized(), ang) * q_extra)
+
+## طول نص الخطوة على الأرض (م) بعد التكبير
+func _camel_half_stride(ck: String) -> float:
+	var c: Dictionary = camel_bones[ck]
+	var ll: float = (c["cal"]["FL"][2] + c["cal"]["HL"][2]) * 0.5 * npcs[ck].scale.x
+	return ll * sin(PACE_SWING)
+
+func _camel_pace(ck: String, delta: float, v: float) -> void:
+	var c: Dictionary = camel_bones[ck]
+	# التردد من السرعة: القدم على الأرض ما تزحلق (مدة الارتكاز تقطع ٢×نص الخطوة)
+	var f: float = PACE_DUTY * v / (2.0 * _camel_half_stride(ck))
+	c["gait"] = fmod(c["gait"] + f * delta, 1.0)
+	for lg in CAMEL_LEGS:
+		var p: float = fmod(c["gait"] + (0.0 if lg.ends_with("L") else 0.5), 1.0)
+		var sw: float; var lift := 0.0
+		if p < PACE_DUTY: sw = lerpf(1.0, -1.0, p / PACE_DUTY)   # ارتكاز: الرجل ترجع بسرعة ثابتة
+		else:
+			var u := (p - PACE_DUTY) / (1.0 - PACE_DUTY)
+			sw = lerpf(-1.0, 1.0, smoothstep(0.0, 1.0, u)); lift = sin(u * PI)
+		var cl: Array = c["cal"][lg]
+		_cb_rot(c, CAMEL_LEGS[lg][0], Vector3.RIGHT, sw * PACE_SWING * cl[0])
+		_cb_rot(c, CAMEL_LEGS[lg][1], Vector3.RIGHT, lift * (0.75 if lg.begins_with("F") else 0.55) * cl[1])
+	var g: float = c["gait"] * TAU
+	# الرهوان يتمايل يمين ويسار، والراس يهز مرتين بكل دورة
+	_cb_rot(c, "tripo__Spine_0", Vector3.FORWARD, sin(g) * 0.045)
+	_cb_rot(c, "tripo__Head_0", Vector3.RIGHT, sin(g * 2.0) * 0.05)
+	_cb_rot(c, "tripo__Head_1", Vector3.RIGHT, sin(g * 2.0 - 0.6) * 0.07)
+	_cb_rot(c, "tripo__Head_2", Vector3.RIGHT, 0.0)
+	_cb_rot(c, "tripo__Head_3", Vector3.RIGHT, sin(g * 2.0 - 1.1) * 0.05)
+	_cb_rot(c, "bone_47", Vector3.UP, sin(g) * 0.12)
+	_cb_rot(c, "bone_48", Vector3.UP, sin(g - 0.5) * 0.12)
+
+func _camel_life(ck: String, delta: float) -> void:
+	var c: Dictionary = camel_bones[ck]
+	var ap: AnimationPlayer = npcs[ck].find_child("AnimationPlayer", true, false)
+	ap.active = false   # الوضع ثابت من لقطة الوقوف، والحركة كلها من هنا
+	for lg in CAMEL_LEGS:
+		if lg != "HL":
+			_cb_rot(c, CAMEL_LEGS[lg][0], Vector3.RIGHT, 0.0); _cb_rot(c, CAMEL_LEGS[lg][1], Vector3.RIGHT, 0.0)
+	_cb_rot(c, "bone_37", Vector3.RIGHT, 0.0); _cb_rot(c, "tripo__1_Left_Limb_0", Vector3.RIGHT, 0.0)
+	var ph: float = t + c["ph"]
+	# الراس: يلتفت أو ينزل يشم الأرض بين حين وحين
+	c["look_t"] -= delta
+	if c["look_t"] <= 0.0:
+		c["look_t"] = randf_range(3.0, 9.0)
+		var r := randf()
+		if r < 0.3: c["ty"] = 0.0; c["tp"] = 0.0
+		elif r < 0.55: c["ty"] = randf_range(-0.2, 0.2); c["tp"] = randf_range(0.35, 0.55)   # ينزل راسه
+		else: c["ty"] = randf_range(-0.55, 0.55); c["tp"] = randf_range(-0.1, 0.12)
+	c["yaw"] = lerpf(c["yaw"], c["ty"], 1.0 - exp(-delta * 1.4))
+	c["pitch"] = lerpf(c["pitch"], c["tp"], 1.0 - exp(-delta * 1.1))
+	# الاجترار: بالفترات، الفك يطحن (حركة صغيرة سريعة بطرف الراس)
+	c["chew"] -= delta
+	if c["chew"] < -6.0: c["chew"] = randf_range(3.0, 7.0)
+	var chew: float = sin(ph * 11.0) * 0.05 if c["chew"] > 0.0 else 0.0
+	var y: float = c["yaw"]; var p: float = c["pitch"] + sin(ph * 0.5) * 0.03
+	_cb_rot(c, "tripo__Head_0", Vector3.UP, y * 0.35, Quaternion(Vector3.RIGHT, -p * 0.3))
+	_cb_rot(c, "tripo__Head_1", Vector3.UP, y * 0.35, Quaternion(Vector3.RIGHT, -p * 0.5))
+	_cb_rot(c, "tripo__Head_2", Vector3.UP, y * 0.3, Quaternion(Vector3.RIGHT, -p * 0.4))
+	_cb_rot(c, "tripo__Head_3", Vector3.RIGHT, p * 0.5 + chew, Quaternion(Vector3.FORWARD, chew * 0.6))
+	# الذيل: يهفّ للذبان بين حين وحين
+	c["tail_t"] -= delta
+	if c["tail_t"] <= 0.0: c["tail_t"] = randf_range(4.0, 12.0); c["tail"] = 1.4
+	c["tail"] = maxf(0.0, c["tail"] - delta)
+	var tw: float = sin(c["tail"] * 14.0) * 0.5 * minf(c["tail"], 1.0) + sin(ph * 0.8) * 0.05
+	_cb_rot(c, "bone_47", Vector3.UP, tw)
+	_cb_rot(c, "bone_48", Vector3.UP, tw * 0.8)
+	# رجل ورا ترتفع شوي وترجع (تريّح) — منحنى ناعم ١٫٦ ث
+	c["leg_t"] -= delta
+	if c["leg_t"] <= 0.0 and c["leg"] < 0.0: c["leg"] = 0.0; c["leg_t"] = randf_range(12.0, 28.0)
+	var lift := 0.0
+	if c["leg"] >= 0.0:
+		c["leg"] += delta
+		lift = sin(clampf(c["leg"] / 1.6, 0.0, 1.0) * PI)
+		if c["leg"] > 1.6: c["leg"] = -1.0
+	_cb_rot(c, "tripo__1_Left_Limb_1", Vector3.RIGHT, -lift * 0.35)
+	_cb_rot(c, "tripo__1_Left_Limb_2", Vector3.RIGHT, lift * 0.9)
+	# نقل الثقل: الجسم يميل شوي يمين ويسار ببطء
+	var sh: float = sin(ph * 0.21 + c["shift"]) * 0.025
+	_cb_rot(c, "tripo__Spine_0", Vector3.FORWARD, sh, Quaternion(Vector3.UP, sh * 0.5))
 
 func _npc_go(key: String, goal: float, spd := -1.0) -> void:
 	npc_goal[key] = goal
 	npc_walk[key] = npc_speed[key] if spd < 0.0 else spd
+
 	npc_dir[key] = 1.0 if goal > npcs[key].position.x else -1.0
 	var ap: AnimationPlayer = npcs[key].find_child("AnimationPlayer", true, false)
 	_npc_anim(key, true)
@@ -544,6 +725,7 @@ func _update_npcs(delta: float) -> void:
 		var target := deg_to_rad(_yaw(k, npc_dir[k], false))
 		if absf(angle_difference(n.rotation.y, target)) > 0.6: continue
 		n.position.x = move_toward(n.position.x, g, spd * delta)
+		if k.begins_with("camel") and camel_bones.has(k): _camel_pace(k, delta, spd)
 		if absf(n.position.x - g) < 0.01:
 			npc_walk[k] = 0.0
 			(n.find_child("AnimationPlayer", true, false) as AnimationPlayer).speed_scale = 1.0
@@ -553,6 +735,9 @@ func _update_npcs(delta: float) -> void:
 		var ap: AnimationPlayer = npcs[k].find_child("AnimationPlayer", true, false)
 		# الناس البعيدين عن الكاميرا: نوقف حركتهم (أخف على الجوال)
 		var far := absf(npcs[k].position.x - cam.position.x) > 22.0
+		if k in camels:
+			ap.active = false   # الذلول كلها حركة برمجية (وقوف حي + رهوان)
+			continue
 		ap.active = not far
 		if far: continue
 		if npc_walk[k] > 0.0 or npc_sit.get(k, false):
@@ -563,7 +748,8 @@ func _update_npcs(delta: float) -> void:
 			if npc_idle_t[k] <= 0.0:
 				var alts := []
 				for an in ap.get_animation_list():
-					if an != "idle" and an != "walk" and an != "sit": alts.append(an)
+					# الشايب بدون حكّة (تحنيه بشكل غريب)
+					if an != "idle" and an != "walk" and an != "sit" and not (k == "old" and an in ["scratch", "wait"]): alts.append(an)
 				if ap.current_animation == "idle" and alts.size() > 0:
 					var a: String = alts[randi() % alts.size()]
 					ap.play(a, 0.6)
@@ -581,14 +767,10 @@ func _update_npcs(delta: float) -> void:
 	for k in npcs:
 		var target := deg_to_rad(_yaw(k, npc_dir[k], npc_walk[k] <= 0.0))
 		npcs[k].rotation.y = lerp_angle(npcs[k].rotation.y, target, 1.0 - exp(-delta * 4.0))
-	# الذلول واقفة: تجتر (راس يتحرك بسرعة خفيفة) ورقبة تتمايل بهدوء، كل وحدة بطورها
+	# الذلول واقفة بمكانها لكنها حيّة: كل وحدة على كيفها
 	for ck in camels:
 		if npc_walk[ck] > 0.0 or not camel_bones.has(ck): continue
-		var cb: Array = camel_bones[ck]
-		if cb[1] < 0: continue
-		var ph: float = t + cb[3]
-		var q := Quaternion(Vector3(1, 0, 0), sin(ph * 0.9) * 0.06 + sin(ph * 9.0) * 0.012) * Quaternion(Vector3(0, 1, 0), sin(ph * 0.37) * 0.1)
-		(cb[0] as Skeleton3D).set_bone_pose_rotation(cb[1], cb[2] * q)
+		_camel_life(ck, delta)
 	# حبال القطار: من ذيل كل ذلول لراس اللي وراها
 	for i in ropes.size():
 		# الذلول اللي قدّام ذيلها مربوط بخطام اللي وراها
@@ -755,9 +937,53 @@ func _hint(t: String, hold := 5.0) -> void:
 		tw.tween_interval(hold); tw.tween_property(hint, "modulate:a", 0.0, 0.8)
 
 func _say(who: String, line: String, hold: float) -> void:
-	sub.text = "[center][color=#d8a45e]%s:[/color] %s[/center]" % [who, line]
+	assert(FUSHA.has(line), "سطر بدون ترجمة فصحى: " + line)
+	sub.text = "[center][color=#d8a45e]%s:[/color] %s[/center]" % [who, FUSHA.get(line, line)]
 	var tw := create_tween()
 	tw.tween_property(sub, "modulate:a", 1.0, 0.4); tw.tween_interval(hold); tw.tween_property(sub, "modulate:a", 0.0, 0.6)
+
+## أقرب واحد من أهل البلد للبطل (أقل من ١٫٦ م)
+func near_town() -> String:
+	var best := ""; var bd := 1.6
+	for k in TOWN_TALK:
+		if not npcs.has(k): continue
+		var dd := absf(npcs[k].position.x - hero.position.x)
+		if dd < bd: bd = dd; best = k
+	return best
+
+## حوار: الاثنين وجه لوجه (السامع قريب)، والكاميرا تجمعهم
+func _converse(a: String, b: String) -> void:
+	var xa: float = npcs[a].position.x
+	var xb: float = hero.position.x if b == "hero" else npcs[b].position.x
+	npc_stand[a] = 0.0 if xb > xa else 180.0
+	if npc_sit.get(a, false): npc_stand[a] = -50.0 if xb > xa else -130.0   # القاعد يلتفت بنص جسمه
+	if b == "hero":
+		facing = signf(xa - xb) if xa != xb else facing
+	else:
+		npc_stand[b] = 0.0 if xa > xb else 180.0
+	cam_focus = (xa + xb) * 0.5
+
+func _release(k: String) -> void:
+	npc_stand.erase(k)
+	cam_focus = null
+
+func talk() -> void:
+	var k := near_town()
+	if k == "" or has_meta("talking"): return
+	var lines: Array = TOWN_TALK[k]
+	var i: int = talk_i.get(k, 0)
+	talk_i[k] = (i + 1) % lines.size()
+	set_meta("talking", true)
+	var keep = npc_stand.get(k)
+	_converse(k, "hero")
+	_say(NAME_HERO, lines[i][0], 1.6)
+	var tw := create_tween()
+	tw.tween_interval(2.4)
+	tw.tween_callback(func(): _say(TOWN_NAMES[k], lines[i][1], 3.6))
+	tw.tween_interval(4.4)
+	tw.tween_callback(func():
+		remove_meta("talking"); cam_focus = null
+		if keep != null: npc_stand[k] = keep)
 
 func toggle_lantern() -> void:
 	lantern_on = not lantern_on
@@ -769,6 +995,9 @@ func _hud_buttons() -> void:
 	if hud == null or hud.has_meta("ch1"): return
 	hud.set_meta("ch1", true)
 	hud._btn("lamp", "الفانوس", 54, toggle_lantern)
+	hud._btn("talk", "تحدّث", 66, talk)
+	hud.layout()
+	hud._b["talk"].visible = false
 	hud._btn("act", "احمل", 60, act)
 	hud._b["lamp"].visible = false
 	hud._b["act"].visible = false
@@ -796,8 +1025,10 @@ func _set_phase(p: String) -> void:
 		"line":
 			hud._b["act"].visible = false
 			_hint("", 0.01)
-			_npc_go("old", HEAD_X - 1.25)
+			_npc_go("philby", LINE_X)
+			_npc_go("old", LINE_X - 1.3)
 		"depart":
+			cam_focus = null
 			create_tween().tween_property(sub, "modulate:a", 0.0, 0.4)
 			var offs := {"old": 7.0, "philby": 5.5, "camel3": 2.5, "camel2": -1.1, "camel1": -4.7, "camel0": -8.3, "young": -10.8}
 			for k in offs:
@@ -892,6 +1123,26 @@ func _update_play(delta: float) -> void:
 	if hero.position.x >= limit_x and move_dir > 0.0: move_dir = 0.0
 	if hero.position.x <= 0.3 and move_dir < 0.0: move_dir = 0.0
 
+## صوت البلد بالليل: بدون ريح (ترجع برا البوابة بس)، صراصير ليل، وعوي ذيب بعيد نادر
+var wolf_t := randf_range(50.0, 90.0)
+var wolf: AudioStreamPlayer
+func _town_sound(delta: float) -> void:
+	var out := clampf((hero.position.x - GATE_X) / 12.0, 0.0, 1.0)
+	if amb: amb.volume_db = lerpf(-80.0, -14.0, out)
+	if out <= 0.0:
+		wind_vec = Vector3.ZERO
+		gust_t = maxf(gust_t, 3.0)
+	cricket_t = minf(cricket_t, 3.5)   # الصراصير أكثف داخل البلد
+	wolf_t -= delta
+	if wolf_t <= 0.0:
+		wolf_t = randf_range(110.0, 200.0)   # نادر: مرة كل دقيقتين لثلاث
+		if wolf == null:
+			wolf = AudioStreamPlayer.new(); add_child(wolf)
+		wolf.stream = load("res://audio/wolf_howl_%d.wav" % (randi() % 2))
+		wolf.volume_db = randf_range(-27.0, -23.0)
+		wolf.pitch_scale = randf_range(0.95, 1.03)
+		wolf.play()
+
 func _sabat_dark(hx: float) -> float:
 	var v := 0.0
 	for sb in SABATS:
@@ -901,8 +1152,11 @@ func _sabat_dark(hx: float) -> float:
 func _process(delta: float) -> void:
 	super._process(delta)
 	phase_t += delta
+	_town_sound(delta)
 	if hero_head: hero_head.global_position = hero.global_position + Vector3(0, 1.55, 0)
-	_update_npcs(delta)
+	# الشخصيات والذلول كلها تتحدث بلقطات ثابتة (StepAnim) مثل البطل
+	var sdt := StepAnim.of(self).step_dt
+	if sdt > 0.0: _update_npcs(sdt)
 	_update_carried()
 	var hx := hero.position.x
 	# الظلام تحت السوابيط: ضو القمر ما يوصل
@@ -932,6 +1186,8 @@ func _process(delta: float) -> void:
 		for c in lantern.get_children():
 			if c is Sprite3D: c.visible = true
 	if not controlled: return
+	if hud and hud._b.has("talk"):
+		hud._b["talk"].visible = near_town() != "" and phase != "intro" and not has_meta("talking")
 	match phase:
 		"walk":
 			if hx > SABATS[0][0] - 0.6 and not lantern_on: _set_phase("dark")
@@ -942,6 +1198,7 @@ func _process(delta: float) -> void:
 			var arrived: bool = npc_walk["old"] == 0.0 and absf(npcs["old"].position.x - (MEET_X - 1.25)) < 0.05
 			if arrived and not has_meta("greeted") and hx > MEET_X - 6.0:
 				set_meta("greeted", phase_t)
+				_converse("old", "philby")
 				_say(NAME_OLD, GREET_OLD, 2.2)
 			if has_meta("greeted"):
 				var g: float = get_meta("greeted")
@@ -949,6 +1206,7 @@ func _process(delta: float) -> void:
 					set_meta("replied", true)
 					_say(NAME_PHILBY, GREET_PHILBY, 2.6)
 				if phase_t > g + 7.0:
+					_release("old"); _release("philby")
 					_npc_go("philby", HEAD_X)
 					_npc_go("old", PILE_A + 3.0)
 					_npc_go("young", PILE_B - 3.0)
@@ -965,7 +1223,8 @@ func _process(delta: float) -> void:
 				young_t = randf_range(14.0, 24.0)
 				_npc_go("young", CAMEL_XS[randi() % CAMEL_XS.size()] + randf_range(-1.6, -1.2))
 		"line":
-			var at: bool = npc_walk["old"] == 0.0 and absf(npcs["old"].position.x - (HEAD_X - 1.25)) < 0.05
+			var at: bool = npc_walk["old"] == 0.0 and npc_walk["philby"] == 0.0 and absf(npcs["old"].position.x - (LINE_X - 1.3)) < 0.05
+			if at: _converse("old", "philby")
 			if at and phase_t > 1.0 and not has_meta("said"):
 				set_meta("said", phase_t)
 				_say(NAME_OLD, LINE_OLD, 5.0)

@@ -5,7 +5,7 @@ err = []
 need = ["game/project.godot", "game/export_presets.cfg", "game/version.yml", "game/whatsnew.md",
         "game/main.tscn", "game/ui/menu.gd", "game/ui/texts.gd", "game/ui/hud.gd",
         "game/scenes/walk3d.tscn", "game/scenes/walk3d.gd", "game/scenes/chapter1.tscn", "game/scenes/chapter1.gd",
-        "game/npc/philby.glb", "game/npc/old_guide.glb", "game/npc/young_guide.glb", "game/npc/camel.glb", "game/npc/town_elder.glb", "game/npc/town_man.glb", "game/audio/fire_crackle.wav", "game/fonts/NotoNaskhArabic.ttf", "game/fonts/OFL.txt", "game/tests/device_check.gd",
+        "game/npc/philby.glb", "game/npc/old_guide.glb", "game/npc/young_guide.glb", "game/npc/camel.glb", "game/npc/town_elder.glb", "game/npc/town_man.glb", "game/audio/fire_crackle.wav", "game/audio/wolf_howl_0.wav", "game/audio/wolf_howl_1.wav", "game/anim/step_anim.gd", "game/fonts/NotoNaskhArabic.ttf", "game/fonts/OFL.txt", "game/tests/device_check.gd",
         "game/audio/wind_bed.wav", "game/art/mid.png"]
 err += ["ملف ناقص: " + p for p in need if not os.path.exists(p)]
 proj = open("game/project.godot", encoding="utf-8").read() if os.path.exists("game/project.godot") else ""
@@ -49,3 +49,21 @@ if "يا طويل العمر، الرمل ما يرحم، اللي يتعدّى 
 if err:
     sys.exit("\n".join(err))
 print("الفحص سليم")
+
+
+# قاعدة الحركة: كل شخصية/حيوان يتحرك بـ ١٢ لقطة (StepAnim)
+import re as _re, pathlib as _pl
+_bad = []
+for _f in _pl.Path(__file__).resolve().parent.parent.joinpath("game").rglob("*.gd"):
+    if "/tests/" in str(_f): continue
+    _src = _f.read_text(encoding="utf-8")
+    if _re.search(r'res://(npc|hero3d|creatures?|animals?)/[^"]+\.glb', _src) and "instantiate()" in _src:
+        if "StepAnim" not in _src and "STEP_FPS" not in _src:
+            _bad.append(_f.name)
+    if "STEP_FPS :=" in _src and "StepAnim.FPS" not in _src:
+        _bad.append(_f.name + " (STEP_FPS لازم = StepAnim.FPS)")
+_sa = _pl.Path(__file__).resolve().parent.parent.joinpath("game/anim/step_anim.gd").read_text(encoding="utf-8")
+if "const FPS := 12.0" not in _sa: _bad.append("step_anim.gd FPS != 12")
+if _bad:
+    print("فشل: شخصيات تتحرك بدون StepAnim (١٢ لقطة):", _bad); sys.exit(1)
+print("الحركة بلقطات ١٢: سليم")

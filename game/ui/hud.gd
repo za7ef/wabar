@@ -77,3 +77,4 @@ func layout() -> void:
 	var R := s.end.x - 24.0
 	if _b.has("act"): _b["act"].position = Vector2(R - 120, B - 120)
 	if _b.has("lamp"): _b["lamp"].position = Vector2(R - 120 - 150, B - 108)
+	if _b.has("talk"): _b["talk"].position = Vector2(R - 132, B - 132)   # مكان «احمل» (ما يجتمعون)

@@ -7,6 +7,7 @@ const WALK_TIME := 9.0
 var hero: Node3D
 var skel: Skeleton3D
 var anim: AnimationPlayer
+var cam_focus = null
 var lantern: Node3D
 var lan_light: OmniLight3D
 var hero_light: OmniLight3D
@@ -28,7 +29,7 @@ var halo: Sprite3D
 var cam: Camera3D
 var speed := 1.2
 var gutter_goal := 0.0
-const STEP_FPS := 12.0  # جرّب 8 أو 12 أو 15
+const STEP_FPS := StepAnim.FPS  # القاعدة العامة في anim/step_anim.gd
 var step_acc := 0.0
 var t := 0.0
 var lan_ang := 0.0
@@ -179,6 +180,8 @@ void fragment(){
 	hero.rotation_degrees.y = 70
 	skel = hero.find_child("Skeleton3D", true, false)
 	anim = hero.find_child("AnimationPlayer", true, false)
+	anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL   # البطل يتقدّم بنفسه بنفس ساعة StepAnim.FPS
+	hero.set_meta("stepped", true)
 	CM = 0.01 if skel.get_bone_global_rest(skel.find_bone("Hips")).origin.y < 5.0 else 1.0
 	var aname: String = anim.get_animation_list()[0]
 	var a := anim.get_animation(aname)
@@ -549,6 +552,7 @@ func _process(delta: float) -> void:
 		foot_down[fb] = float(fy[fb]) <= float(fy[other]) + 0.005
 	# الكاميرا تلحق بنعومة
 	var target := Vector3(hero.position.x + 0.9 * facing, 1.35, 9.8)
+	if cam_focus != null: target.x = float(cam_focus)   # لقطة حوار: الكاميرا على المتكلم والسامع
 	cam.position = cam.position.lerp(target, 1.0 - exp(-delta * 3.0))
 	_place_sky()
 

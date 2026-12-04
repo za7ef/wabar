@@ -14,6 +14,8 @@ func _initialize():
 	w = load("res://scenes/chapter1.tscn").instantiate(); root.add_child(w)
 func _snap(x: float) -> void:
 	w.hero.position.x = x; w.cam.position.x = x + 0.9
+var talked := {}
+var talk_wait := 0
 func _process(d):
 	n += 1
 	if w.hud == null: return false
@@ -58,6 +60,13 @@ func _process(d):
 				if wait > 12: wait = 0; w.act()
 		"depart", "end":
 			dir = 1.0 if w.phase == "depart" else 0.0
+	# يسولف مع أهل البلد: يوقف عند كل واحد مرة ويضغط «تحدّث» مرتين (ومع أول اثنين ثلاث)
+	var tk: String = w.near_town()
+	if tk != "" and w.phase in ["walk", "walk2", "depart"] and talked.get(tk, 0) < (3 if tk in ["t_a", "t_b"] else 2):
+		dir = 0.0
+		if not w.has_meta("talking"):
+			talk_wait += 1
+			if talk_wait > 20: talk_wait = 0; talked[tk] = talked.get(tk, 0) + 1; w.talk()
 	w.hud.touch_dir = dir
 	if w.phase == "end" and done_t < 0:
 		done_t = n
