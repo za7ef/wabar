@@ -364,59 +364,62 @@ func _pose_cautious(delta: float) -> void:
 	hold_t = hold_t.lerp(goal, 1.0 - exp(-delta * 5.0))
 	# الفانوس باليد البعيدة عن الكاميرا: يمين لما يمشي يمين، ويسار لما يمشي يسار
 	var mir := facing < 0.0
-	if mir:
-		_ik("LeftArm", "LeftForeArm", "LeftHand", Vector3(-hold_t.x + 2.0 * chest.x, hold_t.y, hold_t.z), lpole, 0.75)
-	else:
-		_ik("RightArm", "RightForeArm", "RightHand", hold_t, rpole, 0.75)
+	# ذراع الفانوس: نازلة مرتاحة جنبه، الكوع مثني شوي لقدّام
+	var ls := "Left" if mir else "Right"
+	var lsg := 1.0 if mir else -1.0
+	var ua := skel.find_bone(ls + "Arm"); var fa := skel.find_bone(ls + "ForeArm"); var hd := skel.find_bone(ls + "Hand")
+	var sh := skel.get_bone_global_pose(ua).origin
+	_aim_bone(ua, fa, sh + Vector3(0.10 * lsg, -1.0, 0.06).normalized() * 30.0 * CM, 1.0)
+	var el := skel.get_bone_global_pose(fa).origin
+	_aim_bone(fa, hd, el + Vector3(0.04 * lsg, -1.0, 0.28).normalized() * 30.0 * CM, 1.0)
 	var o := "Right" if mir else "Left"
 	var sg := -1.0 if mir else 1.0
 	var la := skel.find_bone(o + "Arm"); var lf := skel.find_bone(o + "ForeArm"); var lh := skel.find_bone(o + "Hand")
 	var lsh := skel.get_bone_global_pose(la).origin
 	_aim_bone(la, lf, lsh + Vector3(3.0 * sg, -24.0, 2.0) * CM, 0.45)
 	_aim_bone(lf, lh, skel.get_bone_global_pose(lf).origin + Vector3(-2.0 * sg, -18.0, 8.0) * CM, 0.4)
-	_grip_lantern("Left" if mir else "Right")
+	_grip_lantern(ls)
 
-# قبضة الفانوس: الكف يتجه لتحت والأصابع تنطوي حول مقبض الفانوس
-var grip_sign := 1.0
+# قبضة الفانوس: الرسغ شبه مستقيم، الأصابع الأربعة ملفوفة حول المقبض والإبهام فوقها
+func _palm_normal(side: String) -> Vector3:
+	var ho := skel.get_bone_global_pose(skel.find_bone(side + "Hand")).origin
+	var along := skel.get_bone_global_pose(skel.find_bone(side + "HandMiddle1")).origin - ho
+	var across := skel.get_bone_global_pose(skel.find_bone(side + "HandPinky1")).origin - skel.get_bone_global_pose(skel.find_bone(side + "HandIndex1")).origin
+	var n := along.cross(across).normalized()
+	# الكف هي الجهة اللي فيها الإبهام
+	var th := skel.get_bone_global_pose(skel.find_bone(side + "HandThumb2")).origin - ho
+	th -= along.normalized() * th.dot(along.normalized())
+	return n if n.dot(th) >= 0.0 else -n
+
+var curl_sign := -1.0  # الاتجاه اللي يقفل الأصابع لداخل الكف (مجرّب)
+func _curl(b: int, n: Vector3, ang: float) -> void:
+	var gp := skel.get_bone_global_pose(b)
+	var d := gp.basis.y.normalized()
+	var k := d.cross(n) * curl_sign
+	if k.length() < 0.001: return
+	gp.basis = (Basis(k.normalized(), ang) * gp.basis).orthonormalized()
+	skel.set_bone_global_pose(b, gp)
+
 func _grip_lantern(side: String) -> void:
-	var hb := skel.find_bone(side + "Hand"); var mb := skel.find_bone(side + "HandMiddle1")
-	if mb < 0: return
-	# اليد تنزل لتحت شوي (الرسغ مثني) عشان القبضة تكون فوق الفانوس
-	var ho := skel.get_bone_global_pose(hb).origin
-	var md := skel.get_bone_global_pose(mb).origin
-	var fwd := (md - ho); fwd.y = 0.0
-	_aim_bone(hb, mb, ho + fwd.normalized() * 6.0 * CM + Vector3(0, -7.0, 0) * CM, 0.8)
-	ho = skel.get_bone_global_pose(hb).origin
-	var ib := skel.find_bone(side + "HandIndex1"); var pb := skel.find_bone(side + "HandPinky1")
-	var across := skel.get_bone_global_pose(pb).origin - skel.get_bone_global_pose(ib).origin
-	var along := skel.get_bone_global_pose(mb).origin - ho
-	var palm := along.cross(across).normalized() * grip_sign
+	if skel.find_bone(side + "HandMiddle1") < 0: return
+	var n := _palm_normal(side)
+	var angs := [deg_to_rad(62.0), deg_to_rad(80.0), deg_to_rad(55.0)]
 	for f in ["Index", "Middle", "Ring", "Pinky"]:
-		for i in [1, 2, 3]:
-			var b := skel.find_bone(side + "Hand" + f + str(i))
-			var c := skel.find_bone(side + "Hand" + f + str(i + 1)) if i < 3 else -1
-			if b < 0: continue
-			if c < 0:
-				var gp := skel.get_bone_global_pose(b)
-				gp.basis = (Basis(across.normalized(), deg_to_rad(65.0) * grip_sign) * gp.basis).orthonormalized()
-				skel.set_bone_global_pose(b, gp); continue
-			var o := skel.get_bone_global_pose(b).origin
-			var d := (skel.get_bone_global_pose(c).origin - o)
-			var want := d.normalized().slerp(palm, 0.85)
-			_aim_bone(b, c, o + want * d.length(), 1.0)
-	# الإبهام يلتف فوق الأصابع
-	var t1 := skel.find_bone(side + "HandThumb1"); var t2 := skel.find_bone(side + "HandThumb2")
-	if t1 >= 0 and t2 >= 0:
-		var o := skel.get_bone_global_pose(t1).origin
-		var d := skel.get_bone_global_pose(t2).origin - o
-		_aim_bone(t1, t2, o + d.normalized().slerp((along.normalized() + palm).normalized(), 0.5) * d.length(), 1.0)
+		for i in 3:
+			var b := skel.find_bone(side + "Hand" + f + str(i + 1))
+			if b >= 0: _curl(b, n, angs[i])
+	# الإبهام: يقفل فوق السبابة والوسطى
+	for i in 3:
+		var b := skel.find_bone(side + "HandThumb" + str(i + 1))
+		if b >= 0: _curl(b, n, deg_to_rad([25.0, 30.0, 25.0][i]))
 
 func grip_point(side: String) -> Vector3:
-	## نقطة القبضة (داخل الكف) بإحداثيات العالم
-	var hb := skel.find_bone(side + "Hand"); var mb := skel.find_bone(side + "HandMiddle2")
+	## وسط القبضة (اللي يمر فيه مقبض الفانوس) بإحداثيات العالم
+	var hb := skel.find_bone(side + "Hand"); var mb := skel.find_bone(side + "HandMiddle1")
 	if mb < 0: return skel.global_transform * skel.get_bone_global_pose(hb).origin + Vector3(0.0, -0.06, 0.05)
 	var a := skel.get_bone_global_pose(hb).origin; var b := skel.get_bone_global_pose(mb).origin
-	return skel.global_transform * a.lerp(b, 0.75) + Vector3(0, -0.02, 0)
+	var p := b + (b - a) * 0.15 + _palm_normal(side) * 0.022
+	return skel.global_transform * p
 
 func _strip_root_motion(a: Animation) -> float:
 	# نشيل حركة الورك للأمام من المقطع ونرجعها كسرعة ثابتة للشخصية
@@ -482,9 +485,9 @@ func _process(delta: float) -> void:
 			anim.seek(0.0, true)
 		_pose_cautious(dt)
 	# الفانوس: بندول معلّق في اليد
-	hand_bone = skel.find_bone("RightHand" if (state == "walk" and facing > 0.0) else "LeftHand")
+	hand_bone = skel.find_bone("LeftHand" if facing < 0.0 else "RightHand")
 	if hand_bone >= 0:
-		var hp := grip_point("Right" if (state == "walk" and facing > 0.0) else "Left")
+		var hp := grip_point("Left" if facing < 0.0 else "Right")
 		var v: Vector3 = (hp - prev_hand) / maxf(delta, 0.001)
 		var acc: Vector3 = (v - prev_hv) / maxf(delta, 0.001)
 		if t < 0.1: acc = Vector3.ZERO; v = Vector3.ZERO
