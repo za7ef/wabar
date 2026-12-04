@@ -27,7 +27,7 @@ func _process(d):
 			if not full and not cut1 and hx > 18.0: cut1 = true; _snap(36.0)
 			if not full and not cut2 and w.phase == "walk2" and hx > 62.0: cut2 = true; _snap(96.0)
 		"greet":
-			if hx < w.MEET_X - 3.5: dir = 1.0
+			if not w.has_meta("greeted"): dir = 1.0
 		"dark":
 			wait += 1
 			if wait > 40 and not w.lantern_on: w.toggle_lantern()

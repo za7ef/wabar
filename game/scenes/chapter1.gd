@@ -27,6 +27,10 @@ const FIRES := [[14.0, -1.7], [100.0, -1.5]]   # نار تدفئة قدام ال
 ## النص كما في القصة المعتمدة (docs/story.md) بدون اختصار، والتحية بطلب محمد (2026-12-04)
 const GREET_OLD := "السلام عليكم."
 const GREET_PHILBY := "وعليكم السلام ورحمة الله."
+## الترحيب عند الذلول: سلام، وبعدين كلام قصير عن التجهيز (الماي، الأحمال، الذلول، والمشي قبل الشمس)
+const NAME_YOUNG := "الدليل الشاب"
+const GROUP_X := 137.6      # الثلاثة ينتظرون هنا جنب أول ذلول
+const BUSY_Z := -1.3        # مسار الشغل قدّام صف الذلول (z -2.0) بدون ما يدخلون فيها
 const NAME_OLD := "الدليل الشايب"
 const NAME_PHILBY := "عبدالله"
 const NAME_HERO := "الدليل"
@@ -57,6 +61,12 @@ var talk_i := {}
 ## الترجمة: الصوت باللهجة (حساوي لأهل البلد، بدوي للأدلّة)، والترجمة على الشاشة بالفصحى دائمًا
 const FUSHA := {
 	"وعليكم السلام ورحمة الله.": "وعليكم السلام ورحمة الله.",
+	"وعليكم السلام ورحمة الله. هلا بك، حيّ الله من جانا.": "وعليكم السلام ورحمة الله. هلا بك، حيّ الله من جانا.",
+	"وعليكم السلام. أهلًا. الحمد لله على السلامة.": "وعليكم السلام. أهلًا. الحمد لله على السلامة.",
+	"هلا والله. ترى الذلول شبعانة وشاربة من العصر.": "هلا والله. ترى الذلول شبعانة وشاربة من العصر.",
+	"والقِرب ملّيناها من العين. الأحمال باقي عند المخزن.": "والقِرب ملّيناها من العين. الأحمال باقي عند المخزن.",
+	"طيب. نحمّل ونمشي قبل طلوع الشمس.": "طيب. نحمّل ونمشي قبل طلوع الشمس.",
+	"إيه، الصبح ما ينتظر أحد. حمّل يا وليدي، واحنا نجهّز الذلول.": "إيه، الصبح ما ينتظر أحد. حمّل يا وليدي، واحنا نجهّز الذلول.",
 	"يا طويل العمر، الرمل ما يرحم، اللي يتعدّى الماي ما يرجع له.": "يا طويل العمر، الرمل ما يرحم، واللي يفوّت الماي ما يرد له.",
 	"السلام عليكم يا عم.": "السلام عليكم يا عم.",
 	"وعليكم السلام. قرّب تدفّا، البرد اليوم يقص العظم.": "وعليكم السلام. اقرب ادفا على النار، البرد اليوم يقص العظم.",
@@ -89,6 +99,14 @@ const FUSHA := {
 	"وش بعد البوابة؟": "وش ورا الدروازة؟",
 	"النخل والسواقي شوي، وبعدها الرمل وما فيه ظل.": "شوي نخل وسواقي، وبعدها الرمل وما فيه ظل.",
 }
+const WELCOME := [
+	["hero", "السلام عليكم."],
+	["old", "وعليكم السلام ورحمة الله. هلا بك، حيّ الله من جانا."],
+	["philby", "وعليكم السلام. أهلًا. الحمد لله على السلامة."],
+	["young", "هلا والله. ترى الذلول شبعانة وشاربة من العصر."],
+	["old", "والقِرب ملّيناها من العين. الأحمال باقي عند المخزن."],
+	["philby", "طيب. نحمّل ونمشي قبل طلوع الشمس."],
+	["old", "إيه، الصبح ما ينتظر أحد. حمّل يا وليدي، واحنا نجهّز الذلول."]]
 const LINE_OLD := "يا طويل العمر، الرمل ما يرحم، اللي يتعدّى الماي ما يرجع له."
 
 var phase := "intro"       # intro, walk, dark, walk2, greet, load, line, depart, end
@@ -129,6 +147,12 @@ var ropes: Array = []      # حبال القطار بين الذلول
 var hero_head: Node3D
 var fires: Array = []      # [ضو، لهب]
 var young_t := 8.0
+const BusyPose := preload("res://anim/busy_pose.gd")
+var busy := {}            # الاسم -> BusyPose
+var busy_want := {}       # الاسم -> [الشغل، x، z، اتجاه الوقفة]
+var npc_zgoal := {}
+var strap_i := 0
+var strap_t := 0.0
 var total_items := 12
 
 ## اتجاه الوجه: مجسّمات Tripo للبشر وجهها على +X المحلي، والذلول وجهها على -Z المحلي
@@ -1079,6 +1103,50 @@ func _converse(a: String, b: String) -> void:
 		npc_stand[b] = 0.0 if xa > xb else 180.0
 	cam_focus = (xa + xb) * 0.5
 
+## شغل الثلاثة وقت التحميل: عبدالله يمسح على رقبة ذلول، الشاب يربط الخطام على وجه الذلول الأولى بالصف، والشايب يشد الحزام
+func _start_busy() -> void:
+	busy_want["philby"] = ["pet", CAMEL_XS[1] + 1.25, BUSY_Z, 90.0]
+	busy_want["young"] = ["halter", CAMEL_XS[3] + 2.35, -2.0, 180.0]
+	strap_i = 0; strap_t = 6.0
+	busy_want["old"] = ["strap", CAMEL_XS[0] - 0.15, BUSY_Z, 90.0]
+	for k in busy_want: _busy_go(k)
+
+func _busy_go(k: String) -> void:
+	var bw: Array = busy_want[k]
+	npc_stand.erase(k)
+	npc_zgoal[k] = BUSY_Z
+	_npc_go(k, bw[1], 0.9)
+
+func _update_busy(delta: float) -> void:
+	for k in busy:
+		var bp = busy[k]
+		var on := false
+		if busy_want.has(k) and npc_walk[k] == 0.0:
+			var bw: Array = busy_want[k]
+			npc_stand[k] = bw[3]
+			npc_zgoal[k] = bw[2]
+			var turned := absf(angle_difference(npcs[k].rotation.y, deg_to_rad(bw[3]))) < 0.08
+			on = turned and absf(npcs[k].position.z - bw[2]) < 0.03
+			if on: bp.mode = bw[0]
+		bp.amount = move_toward(bp.amount, 1.0 if on else 0.0, delta * 2.0)
+		var z: float = npcs[k].position.z
+		npcs[k].position.z = move_toward(z, npc_zgoal[k], delta * 0.7)
+
+## بعد التحميل: كلهم يمشون ورا البطل بالترتيب؛ يوقف يوقفون، يمشي يمشون
+const FOLLOW := {"old": 1.9, "philby": 3.3, "camel3": 5.6, "camel2": 9.2, "camel1": 12.8, "camel0": 16.4, "young": 18.9}
+func _follow(_delta: float) -> void:
+	var hx: float = hero.position.x
+	for k in FOLLOW:
+		var goal: float = hx - FOLLOW[k]
+		var x: float = npcs[k].position.x
+		if npc_walk[k] > 0.0:
+			if goal > x: npc_goal[k] = goal
+			var sp: float = npc_speed[k] * (1.35 if goal - x > 1.5 else 1.0)
+			npc_walk[k] = sp
+			(npcs[k].find_child("AnimationPlayer", true, false) as AnimationPlayer).speed_scale = sp / npc_speed[k]
+		elif goal > x + 0.4:
+			_npc_go(k, goal)
+
 func _release(k: String) -> void:
 	npc_stand.erase(k)
 	cam_focus = null
@@ -1133,24 +1201,20 @@ func _set_phase(p: String) -> void:
 			_hint("الفانوس يطفى ويشتعل من نفس الزر")
 			phase = "walk2"
 		"greet":
-			npc_stand.erase("old"); npc_stand.erase("young")
-			_npc_go("old", MEET_X - 1.25)
-			_npc_go("young", MEET_X - 2.5)
+			pass
 		"load":
 			_hint("احمل القِرب وأكياس التمر والخروج للذلول، واحد واحد", 6.0)
 		"line":
 			hud._b["act"].visible = false
 			_hint("", 0.01)
 			# الكلام يصير عند البطل (جنب آخر ذلول حمّلها)، مو بمكان ثاني: الشايب وعبدالله يمشون له
-			line_x = clampf(hero.position.x + 2.6, PILE_A + 2.0, HEAD_X - 1.0)
-			_npc_go("philby", line_x)
-			_npc_go("old", line_x - 1.3)
+			# خلّص التحميل: يوقفون الشغل، والشايب يقول كلمته من مكانه
+			busy_want.clear()
+			for bk in busy: npc_stand.erase(bk); npc_zgoal[bk] = BUSY_Z
 		"depart":
 			cam_focus = null
 			create_tween().tween_property(sub, "modulate:a", 0.0, 0.4)
-			var offs := {"old": 7.0, "philby": 5.5, "camel3": 2.5, "camel2": -1.1, "camel1": -4.7, "camel0": -8.3, "young": -10.8}
-			for k in offs:
-				_npc_go(k, END_X + 22.0 + offs[k], 0.85)
+			pass   # يمشون ورا البطل (شوف _follow)
 			_hint("الحق القافلة")
 		"end":
 			hud._b["act"].visible = false
@@ -1209,10 +1273,15 @@ func _ready() -> void:
 		var rp := MeshInstance3D.new(); rp.mesh = cm; rp.material_override = _flat(Color(0.3, 0.24, 0.16)); add_child(rp)
 		ropes.append(rp)
 	# مسارات المشي قدّام صف الذلول (z -1.5، عرض الذلول ~٠٫٨ م) عشان ما أحد يدخل في جسمها
-	_npc("philby", "res://npc/philby.glb", 1.76, MEET_X, -0.3, -1.0)
-	_npc("old", "res://npc/old_guide.glb", 1.70, SQUARE0 + 1.0, -0.55, -1.0)
-	_npc("young", "res://npc/young_guide.glb", 1.74, SQUARE0 + 2.3, -0.8, -1.0)
-	npc_stand["old"] = 180.0; npc_stand["young"] = -90.0
+	# الثلاثة ينتظرون جنب أول ذلول، قدّام صفها
+	_npc("philby", "res://npc/philby.glb", 1.76, GROUP_X + 1.2, BUSY_Z, -1.0)
+	_npc("old", "res://npc/old_guide.glb", 1.70, GROUP_X, BUSY_Z + 0.25, -1.0)
+	_npc("young", "res://npc/young_guide.glb", 1.74, GROUP_X + 2.3, BUSY_Z - 0.1, -1.0)
+	npc_stand["old"] = 200.0; npc_stand["young"] = 150.0; npc_stand["philby"] = 180.0
+	for bk in ["old", "young", "philby"]:
+		var bsk: Skeleton3D = npcs[bk].find_children("*", "Skeleton3D", true, false)[0]
+		var bp = BusyPose.new(); bsk.add_child(bp); busy[bk] = bp
+		npc_zgoal[bk] = npcs[bk].position.z
 	# أهل البلد قبل الفجر: اثنين يتدفّون على النار، وواحد رايح للمسجد، واثنين عند نار ثانية، وحارس عند البوابة
 	var town := [["t_a", "town_elder", 12.9, -2.4, -40.0, true], ["t_b", "town_man", 15.1, -2.4, -140.0, true],
 		["t_c", "town_elder", MOSQUE_X - 3.8, -1.5, -70.0, false],
@@ -1293,6 +1362,7 @@ func _process(delta: float) -> void:
 	phase_t += delta
 	_town_sound(delta)
 	_update_dialogue(delta)
+	_update_busy(delta)
 	# الهلال: مثبّت بزاوية السما فوق يسار الشاشة، ورا كل شي (بعيد ٥٠ م)
 	if moon_spr.visible:
 		var vs := get_viewport().get_visible_rect().size
@@ -1356,37 +1426,38 @@ func _process(delta: float) -> void:
 			if hx > SQUARE0 - 1.0: _set_phase("greet")
 		"greet":
 			# اللقاء الأول: الدليلين يمشون مع البطل لعبدالله، والشايب يسلّم، وعبدالله يرد
-			var arrived: bool = npc_walk["old"] == 0.0 and absf(npcs["old"].position.x - (MEET_X - 1.25)) < 0.05
-			if arrived and not has_meta("greeted") and hx > MEET_X - 6.0:
+			# أول ما يقرب البطل يبدأ الترحيب لحاله
+			if not has_meta("greeted") and hx > GROUP_X - 3.6:
 				set_meta("greeted", phase_t)
-				_converse("old", "philby")
-				_dialogue([{"who": NAME_OLD, "line": GREET_OLD}, {"who": NAME_PHILBY, "line": GREET_PHILBY}],
-					func():
-						_release("old"); _release("philby")
-						_npc_go("philby", HEAD_X)
-						_npc_go("old", PILE_A + 3.0)
-						_npc_go("young", PILE_B - 3.0)
-						_set_phase("load"))
+				for bk in busy: npc_stand[bk] = 180.0
+				cam_focus = (hx + GROUP_X + 1.0) * 0.5
+				var who := {"hero": NAME_HERO, "old": NAME_OLD, "philby": NAME_PHILBY, "young": NAME_YOUNG}
+				var ents := []
+				for e in WELCOME: ents.append({"who": who[e[0]], "line": e[1]})
+				_dialogue(ents, func():
+					cam_focus = null
+					_start_busy()
+					_set_phase("load"))
 		"load":
 			var b = hud._b["act"]
 			var lbl: Label = b.get_child(0)
 			if near_camel() != "": b.visible = true; lbl.text = "حمّل"
 			elif near_item() != null: b.visible = true; lbl.text = "احمل"
 			else: b.visible = false
-			# الدليل الشاب يمر على الذلول يتفقدها
-			young_t -= delta
-			if young_t <= 0.0 and npc_walk["young"] == 0.0:
-				young_t = randf_range(14.0, 24.0)
-				_npc_go("young", CAMEL_XS[randi() % CAMEL_XS.size()] + randf_range(-1.6, -1.2))
+			# الشايب يمر على الذلول وحدة وحدة يشد الحزام
+			if npc_walk["old"] == 0.0 and busy_want.has("old"):
+				strap_t -= delta
+				if strap_t <= 0.0:
+					strap_t = randf_range(5.0, 7.0)
+					strap_i = (strap_i + 1) % camels.size()
+					busy_want["old"] = ["strap", CAMEL_XS[strap_i] - 0.15, BUSY_Z, 90.0]
+					_busy_go("old")
 		"line":
-			if not has_meta("said"):
-				var at: bool = npc_walk["old"] == 0.0 and npc_walk["philby"] == 0.0 and absf(npcs["old"].position.x - (line_x - 1.3)) < 0.05
-				if at and phase_t > 1.0:
-					set_meta("said", true)
-					_converse("old", "philby")
-					cam_focus = (hx + line_x) * 0.5   # البطل والشايب وعبدالله في نفس اللقطة
-					_dialogue([{"who": NAME_OLD, "line": LINE_OLD}], func(): _set_phase("depart"))
+			if not has_meta("said") and phase_t > 0.8:
+				set_meta("said", true)
+				_dialogue([{"who": NAME_OLD, "line": LINE_OLD}], func(): _set_phase("depart"))
 		"depart":
+			_follow(delta)
 			if hx > END_X: _set_phase("end")
 	# الذلول ترغي بين حين وحين (تسجيل حقيقي)
 	camel_t -= delta
