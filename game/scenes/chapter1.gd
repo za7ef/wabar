@@ -1187,7 +1187,10 @@ func _ready() -> void:
 	moon_light.rotation_degrees = Vector3(-58, -22, 0)
 	# فجر ٧ يناير ١٩٣٢ بالهفوف: آخر يوم بالشهر القمري (المحاق ٨ يناير ٢:٢٨ الصبح بتوقيت الحسا)، الإضاءة ~١٪،
 	# والقمر تحت الأفق (يطلع ٦:٠١ قبل الشمس بنص ساعة). فما فيه قمر بالسما؛ الضو الأزرق الخفيف هذا ضو النجوم.
-	moon_spr.visible = false; moon_glow.visible = false
+	# بطلب محمد: الهلال بالسما مثل ما كان فعلًا (١٫٢٪، الطرف المضيء تحت يسار، ضو الأرض خفيف)، والضو يظل ضو نجوم
+	var mt: Texture2D = tex("res://art/moon_crescent.png")
+	moon_spr.texture = mt; moon_spr.material_override = _nofog(mt, Color(1, 1, 1, 1))
+	moon_spr.visible = true; moon_glow.visible = false
 	moon_light.light_energy = 0.45
 	moon_light.light_color = Color(0.52, 0.62, 1.0)
 	moon_light.shadow_bias = 0.08; moon_light.shadow_normal_bias = 2.5
@@ -1290,6 +1293,11 @@ func _process(delta: float) -> void:
 	phase_t += delta
 	_town_sound(delta)
 	_update_dialogue(delta)
+	# الهلال: مثبّت بزاوية السما فوق يسار الشاشة، ورا كل شي (بعيد ٥٠ م)
+	if moon_spr.visible:
+		var vs := get_viewport().get_visible_rect().size
+		moon_spr.global_position = cam.project_position(Vector2(vs.x * 0.2, vs.y * 0.08), 50.0)
+		moon_spr.pixel_size = 0.016
 	lantern_raise = move_toward(lantern_raise, 1.0 if lantern_on else 0.0, delta * 1.6)
 	# يظل واقف وجهه للبطل لين تخلص السالفة كلها ويبعد البطل، وبعدين يلف لمكانه ويقعد
 	for k in npc_back.keys():
