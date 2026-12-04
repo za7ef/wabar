@@ -17,24 +17,23 @@ uniform vec3 swing_hem = vec3(0.0);
 uniform vec3 swing_tail = vec3(0.0);
 uniform float flutter = 1.0;   // ٠ للجسم (القماش له عظام)، أقل من ١ للقطع لتموّج خفيف فوق العظام
 void vertex() {
-	// كل المسافات بالمتر (المجسّم طوله ~١.٧٥ م). الإزاحة محدودة بسقف عشان ما يطلع شي ممطوط.
 	float H = max(y1 - y0, 0.01);
 	float h = (VERTEX.y - y0) / H;
-	// طرف الثوب والمشلح: من الركبة لتحت، يزيد كل ما نزلنا، ويوقف قبل القدم
-	float hem = smoothstep(0.32, 0.10, h) * smoothstep(0.045, 0.085, h);
-	// ذيل الشماغ: خلف الرأس بس (من الأذن لين الكتف)، ما يلمس الوجه
-	float back = smoothstep(0.02, 0.07, zc - VERTEX.z);
-	float tail = smoothstep(0.76, 0.81, h) * smoothstep(0.93, 0.87, h) * back;
-	float s = clamp(length(push), 0.0, 1.6);
-	vec3 dir = s > 0.001 ? push / max(length(push), 0.001) : vec3(0.0);
-	float ph = VERTEX.y * 9.0 + VERTEX.x * 6.0 + VERTEX.z * 5.0;
-	float wob = 0.7 + 0.2 * sin(TIME * (2.2 + 2.5 * s) + ph) + 0.1 * sin(TIME * (4.5 + 3.0 * s) + ph * 1.9);
-	vec3 off = dir * s * wob * (hem * 0.09 + tail * 0.07);
-	vec3 sw = swing_hem * hem * 0.6 + swing_tail * tail * 0.5;
-	if (length(sw) > 0.06) sw *= 0.06 / length(sw);
-	off += sw;
-	off.y = 0.0;
-	VERTEX += off * flutter;
+	// طرف الثوب والبشت: يزيد كل ما نزلنا لتحت
+	// طرف الثوب والمشلح: من تحت الخصر، يزيد كل ما نزلنا لتحت
+	float hem = smoothstep(0.62, 0.08, h) * smoothstep(0.02, 0.07, h);
+	// ذيل الشماغ: من مستوى الأذن لين الكتف، خلف الرأس وعلى الجنبين
+	float tail = smoothstep(0.70, 0.80, h) * smoothstep(0.97, 0.88, h) * smoothstep(-0.02 * H, 0.06 * H, zc - VERTEX.z + abs(VERTEX.x - xc) * 0.6);
+	// الأكمام وأطراف المشلح عند الذراع
+	float sleeve = smoothstep(0.50, 0.60, h) * smoothstep(0.82, 0.72, h) * smoothstep(0.10 * H, 0.18 * H, abs(VERTEX.x - xc));
+	float m = (hem * 0.55 + tail * 0.75 + sleeve * 0.15) * flutter;
+	float s = length(push);
+	// رفرفة: موجتين تمشي على القماش، أسرع وأقوى مع الريح
+	float ph = VERTEX.y * 16.0 / H + VERTEX.x * 11.0 / H + VERTEX.z * 9.0 / H;
+	float wob = 0.55 + 0.3 * sin(TIME * (5.0 + 8.0 * s) + ph) + 0.25 * sin(TIME * (12.0 + 10.0 * s) + ph * 2.3);
+	VERTEX += push * H * m * wob;
+	VERTEX.y += s * H * (hem * 0.18 + tail * 0.45) * wob * flutter;   // القماش يرتفع لما ينشد، والشماغ يطير لفوق
+	VERTEX += (swing_hem * hem * 2.6 + swing_tail * tail * 3.0) * (H / 1.75) * flutter;
 }
 void fragment() {
 	vec4 tx = texture(albedo_tex, UV);

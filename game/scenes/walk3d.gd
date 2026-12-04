@@ -455,7 +455,7 @@ func _toonify(n: Node) -> void:
 			sm.shader = load("res://fx/toon.gdshader")
 			if src is StandardMaterial3D:
 				sm.set_shader_parameter("albedo_tex", src.albedo_texture)
-			sm.set_shader_parameter("flutter", 0.0)   # ريح الشيدر مطفية: القماش يتحرك بالعظام بس
+			sm.set_shader_parameter("flutter", 0.08 if mi.name in ["Mishlah", "Shmagh", "ThobeHem"] else 0.0)
 			var ol := ShaderMaterial.new()
 			ol.shader = load("res://fx/outline.gdshader")
 			sm.next_pass = ol
@@ -1045,9 +1045,9 @@ func _cloth_bones_setup() -> void:
 		var c := {"bones": bs, "rest": bs.map(func(b): return skel.get_bone_pose_rotation(b)),
 			"pos": Vector3.ZERO, "vel": Vector3.ZERO, "seed": float(cl_chains.size()) * 37.0, "kind": kind}
 		match kind:
-			"M": c.merge({"k": 30.0, "damp": 9.0, "gain": 0.22, "drag": 0.12, "w": [0.4, 0.35, 0.35], "lift": 0.0, "max": 7.0, "flap": 0.12})
-			"T": c.merge({"k": 34.0, "damp": 7.0, "gain": 0.9, "drag": 0.25, "w": [0.3, 0.35], "lift": 0.0, "max": 16.0, "flap": 0.35})
-			_: c.merge({"k": 22.0, "damp": 4.5, "gain": 1.0, "drag": 0.3, "w": [0.3, 0.4, 0.5], "lift": 0.15, "max": 20.0, "flap": 0.6})
+			"M": c.merge({"k": 30.0, "damp": 9.0, "gain": 0.22, "drag": 0.12, "w": [0.4, 0.35, 0.35], "lift": 0.0})
+			"T": c.merge({"k": 40.0, "damp": 10.0, "gain": 0.15, "drag": 0.08, "w": [0.4, 0.4], "lift": 0.0})
+			_: c.merge({"k": 26.0, "damp": 7.0, "gain": 0.35, "drag": 0.15, "w": [0.5, 0.5], "lift": 0.25})
 		cl_chains.append(c)
 
 func _cloth_bones(delta: float, gust: Vector3, hv: Vector3, walk_v: float) -> void:
@@ -1063,7 +1063,7 @@ func _cloth_bones(delta: float, gust: Vector3, hv: Vector3, walk_v: float) -> vo
 		var goal: Vector3 = gust * c.gain * (1.0 + 0.5 * noise.get_noise_1d(t * 2.0 + sd)) - hv * c.drag
 		# رفرفة: اهتزاز سريع يزيد مع الريح
 		var fl := absf(gust.x)
-		goal += Vector3(noise.get_noise_1d(t * (3.0 + 4.0 * fl) + sd + 11.0) * c.flap, 0.0, noise.get_noise_1d(t * 2.6 + sd + 51.0) * c.flap) * fl * c.gain
+		goal += Vector3(noise.get_noise_1d(t * 3.0 + sd + 11.0) * 0.12, 0.0, noise.get_noise_1d(t * 2.6 + sd + 51.0) * 0.12) * fl * c.gain
 		# تمايل الخطوات
 		if ph != 0.0:
 			goal += Vector3(sin(ph) * 0.06, 0.0, cos(ph) * 0.04) * c.gain
@@ -1082,7 +1082,7 @@ func _cloth_bones(delta: float, gust: Vector3, hv: Vector3, walk_v: float) -> vo
 			var o := off - dir * off.dot(dir)
 			var L := o.length()
 			if L < 0.0005: continue
-			var ang := minf(atan(L * float(c.w[mini(i, c.w.size() - 1)]) * 2.0), deg_to_rad(float(c.max)))   # سقف لكل عظمة (الطرف ١٢°، الشماغ ١٥°)
+			var ang := minf(atan(L * float(c.w[mini(i, c.w.size() - 1)]) * 2.0), deg_to_rad(7.0))   # كل عظمة ٧° كحد أقصى (~٢٠° للسلسلة)
 			gp.basis = (Basis(dir.cross(o).normalized(), ang) * gp.basis).orthonormalized()
 			skel.set_bone_global_pose(b, gp)
 
