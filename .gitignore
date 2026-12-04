@@ -3,3 +3,4 @@ ios/*.xcodeproj/
 ios/Payload/
 *.ipa
 .DS_Store
+game/override.cfg

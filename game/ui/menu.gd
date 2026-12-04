@@ -53,7 +53,7 @@ func _main_page() -> void:
 	v.add_child(t)
 	var st := _label("نسخة تجريبية", 22, Color(0.7, 0.66, 0.6)); st.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(st)
-	v.add_child(_button("ابدأ", func(): get_tree().change_scene_to_file("res://scenes/walk3d.tscn")))
+	v.add_child(_button("ابدأ", func(): get_tree().change_scene_to_file("res://scenes/chapter1.tscn")))
 	v.add_child(_button("حول اللعبة", _about_page))
 	add_child(cc)
 

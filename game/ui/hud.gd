@@ -73,3 +73,7 @@ func layout() -> void:
 	_b["right"].position = Vector2(L + 150, B - 128)
 	# ☰ بعيد عن الجزيرة الديناميكية (اللي تكون بجنب الشاشة بالعرضي)
 	_b["menu"].position = Vector2(L, T)
+	# أزرار الفصول (الفانوس والتحميل) تحت يمين الشاشة، إذا أضافها المشهد
+	var R := s.end.x - 24.0
+	if _b.has("act"): _b["act"].position = Vector2(R - 120, B - 120)
+	if _b.has("lamp"): _b["lamp"].position = Vector2(R - 120 - 150, B - 108)

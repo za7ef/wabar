@@ -126,9 +126,6 @@ func _ready() -> void:
 	fill.light_cull_mask = 2
 	add_child(fill)
 
-	# الطبقات المرسومة (بعيد / متوسط / أرض المشي / مقدمة)
-	for i in range(-1, 9):
-		_layer_quad("res://art/mid.png", "res://art/mid_n.png", Vector2(22, 8.05), Vector3(i * 22, 2.9, -7.5), 0.35, 1.45, false)
 	# القمر: يسار فوق، نفس جهة الضوء
 	# طبقة السماء: أبعد شي، تتبع الكاميرا، وأفتح عند القمر
 	sky = MeshInstance3D.new(); var skq := QuadMesh.new(); skq.size = Vector2(140, 50); sky.mesh = skq
@@ -174,18 +171,7 @@ void fragment(){
 	_fog_band(Vector3(60, 0.2, -5.5), Vector2(200, 3.4), 1.0, 0.02)
 	_fog_band(Vector3(60, 0.2, -2.2), Vector2(200, 1.4), 0.35, 0.035)
 	_fog_band(Vector3(60, 0.0, 1.6), Vector2(200, 0.8), 0.25, 0.05)
-		# أعمدة قريبة من مسار المشي (ترمي ظل الفانوس)
-	for px in [5.0, 13.0]:
-		var pl := plane("res://art/pillar.png", "res://art/pillar_n.png", Vector2(2.9, 3.2), Vector3(px, 1.5, -1.6), true, Color(0.8, 0.8, 0.85), true)
-	# مقدمة المشهد: ظلال سوداء قريبة تمر قدام الكاميرا
-	var fgx := 1.0
-	for i in 8:
-		var k: int = [0, 1, 2, 3, 4, 1, 0, 2][i]
-		var img: Texture2D = tex("res://art/fg_%d.png" % k)
-		var h: float = img.get_height() / 581.0 * 2.2
-		var w := h * img.get_width() / img.get_height()
-		var fq := plane("res://art/fg_%d.png" % k, "", Vector2(w, h), Vector3(fgx, h * 0.5 - 0.08, 5.0), false, Color(1, 1, 1))
-		fgx += randf_range(10.0, 15.0)
+	_build_set()
 
 	# البطل
 	hero = load("res://hero3d/walk.glb").instantiate()
@@ -274,6 +260,25 @@ void fragment(){
 	post.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sm := ShaderMaterial.new(); sm.shader = load("res://fx/grade.gdshader"); post.material = sm
 	cl.add_child(post)
+
+## ديكور المشهد (خرايب وبار في مشهد التجربة)؛ الفصول تستبدله بديكورها
+func _build_set() -> void:
+	# الطبقات المرسومة (بعيد / متوسط / أرض المشي / مقدمة)
+	for i in range(-1, 9):
+		_layer_quad("res://art/mid.png", "res://art/mid_n.png", Vector2(22, 8.05), Vector3(i * 22, 2.9, -7.5), 0.35, 1.45, false)
+	# أعمدة قريبة من مسار المشي (ترمي ظل الفانوس)
+	for px in [5.0, 13.0]:
+		var pl := plane("res://art/pillar.png", "res://art/pillar_n.png", Vector2(2.9, 3.2), Vector3(px, 1.5, -1.6), true, Color(0.8, 0.8, 0.85), true)
+	# مقدمة المشهد: ظلال سوداء قريبة تمر قدام الكاميرا
+	var fgx := 1.0
+	for i in 8:
+		var k: int = [0, 1, 2, 3, 4, 1, 0, 2][i]
+		var img: Texture2D = tex("res://art/fg_%d.png" % k)
+		var h: float = img.get_height() / 581.0 * 2.2
+		var w := h * img.get_width() / img.get_height()
+		var fq := plane("res://art/fg_%d.png" % k, "", Vector2(w, h), Vector3(fgx, h * 0.5 - 0.08, 5.0), false, Color(1, 1, 1))
+		fgx += randf_range(10.0, 15.0)
+
 
 func _layer_quad(texp: String, normp: String, size: Vector2, pos: Vector3, lit_amt: float, emit: float, mirror := false) -> void:
 	var m := MeshInstance3D.new()

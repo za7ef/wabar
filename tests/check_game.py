@@ -4,7 +4,8 @@ import os, re, sys
 err = []
 need = ["game/project.godot", "game/export_presets.cfg", "game/version.yml", "game/whatsnew.md",
         "game/main.tscn", "game/ui/menu.gd", "game/ui/texts.gd", "game/ui/hud.gd",
-        "game/scenes/walk3d.tscn", "game/scenes/walk3d.gd", "game/fonts/NotoNaskhArabic.ttf", "game/fonts/OFL.txt", "game/tests/device_check.gd",
+        "game/scenes/walk3d.tscn", "game/scenes/walk3d.gd", "game/scenes/chapter1.tscn", "game/scenes/chapter1.gd",
+        "game/npc/philby.glb", "game/npc/old_guide.glb", "game/npc/young_guide.glb", "game/npc/camel.glb", "game/fonts/NotoNaskhArabic.ttf", "game/fonts/OFL.txt", "game/tests/device_check.gd",
         "game/audio/wind_bed.wav", "game/art/mid.png"]
 err += ["ملف ناقص: " + p for p in need if not os.path.exists(p)]
 proj = open("game/project.godot", encoding="utf-8").read() if os.path.exists("game/project.godot") else ""
@@ -29,17 +30,22 @@ for d, _, fs in os.walk("game/ui"):
             err.append("بريد إلكتروني في " + f)
 # كل صوت يُطلب بالاسم موجود
 import glob
-code = open("game/scenes/walk3d.gd", encoding="utf-8").read()
+code = open("game/scenes/walk3d.gd", encoding="utf-8").read() + open("game/scenes/chapter1.gd", encoding="utf-8").read()
 for name in re.findall(r'"((?:sand_step|cloth|lantern_clink|gust)_)\d', code):
     pass
-for name in re.findall(r'"([a-z_]+_\d)"', code):
+for name in re.findall(r'"([a-z_]+_\d)"', code) + [p + "0" for p in re.findall(r'"([a-z_]+_)%d"', code)]:
     if not os.path.exists("game/audio/%s.wav" % name):
         err.append("صوت مفقود: " + name)
 # لعبة نجاة: ما فيه أي سلاح باللعب
 for bad in ["rifle", "khanjar", "ammo", "reload()", "fire()", "toggle_aim"]:
-    for f in ["game/scenes/walk3d.gd", "game/ui/hud.gd"]:
+    for f in ["game/scenes/walk3d.gd", "game/scenes/chapter1.gd", "game/ui/hud.gd"]:
         if bad in open(f, encoding="utf-8").read():
             err.append("بقايا سلاح (%s) في %s" % (bad, f))
+# الفصل الأول: زر ابدأ يفتح الفصل، وجملة الدليل الشايب مطابقة للقصة المعتمدة
+if 'res://scenes/chapter1.tscn' not in open("game/ui/menu.gd", encoding="utf-8").read():
+    err.append("زر ابدأ لا يفتح الفصل الأول")
+if "يا طويل العمر، الرمل ما يرحم، اللي يتعدّى الماي ما يرجع له." not in open("game/scenes/chapter1.gd", encoding="utf-8").read():
+    err.append("جملة الدليل الشايب لا تطابق القصة المعتمدة")
 if err:
     sys.exit("\n".join(err))
 print("الفحص سليم")
