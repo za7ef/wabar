@@ -227,7 +227,7 @@ void fragment(){
 	_build_lantern()
 	lantern.scale = Vector3.ONE * 1.25
 	lan_light = OmniLight3D.new()
-	lan_light.position = Vector3(0, -0.17, 0.0)
+	lan_light.position = Vector3(0, -0.17 - LAN_DROP, 0.0)
 	lan_light.omni_range = 7.0
 	lan_light.omni_attenuation = 2.0
 	lan_light.light_color = Color(1.0, 0.62, 0.3)
@@ -364,21 +364,29 @@ func _pose_cautious(delta: float) -> void:
 	hold_t = hold_t.lerp(goal, 1.0 - exp(-delta * 5.0))
 	# الفانوس باليد البعيدة عن الكاميرا: يمين لما يمشي يمين، ويسار لما يمشي يسار
 	var mir := facing < 0.0
-	# ذراع الفانوس: نازلة مرتاحة جنبه، الكوع مثني شوي لقدّام
-	var ls := "Left" if mir else "Right"
-	var lsg := 1.0 if mir else -1.0
-	var ua := skel.find_bone(ls + "Arm"); var fa := skel.find_bone(ls + "ForeArm"); var hd := skel.find_bone(ls + "Hand")
-	var sh := skel.get_bone_global_pose(ua).origin
-	_aim_bone(ua, fa, sh + Vector3(0.10 * lsg, -1.0, 0.06).normalized() * 30.0 * CM, 1.0)
-	var el := skel.get_bone_global_pose(fa).origin
-	_aim_bone(fa, hd, el + Vector3(0.04 * lsg, -1.0, 0.28).normalized() * 30.0 * CM, 1.0)
+	if mir:
+		_ik("LeftArm", "LeftForeArm", "LeftHand", Vector3(-hold_t.x + 2.0 * chest.x, hold_t.y, hold_t.z), lpole, 0.75)
+	else:
+		_ik("RightArm", "RightForeArm", "RightHand", hold_t, rpole, 0.75)
 	var o := "Right" if mir else "Left"
 	var sg := -1.0 if mir else 1.0
 	var la := skel.find_bone(o + "Arm"); var lf := skel.find_bone(o + "ForeArm"); var lh := skel.find_bone(o + "Hand")
 	var lsh := skel.get_bone_global_pose(la).origin
 	_aim_bone(la, lf, lsh + Vector3(3.0 * sg, -24.0, 2.0) * CM, 0.45)
 	_aim_bone(lf, lh, skel.get_bone_global_pose(lf).origin + Vector3(-2.0 * sg, -18.0, 8.0) * CM, 0.4)
-	_grip_lantern(ls)
+	var gs := "Left" if mir else "Right"
+	# اليد أكبر شوي عشان القبضة تبان
+	var hb := skel.find_bone(gs + "Hand")
+	skel.set_bone_pose_scale(hb, Vector3.ONE * 1.28)
+	skel.set_bone_pose_scale(skel.find_bone(("Right" if mir else "Left") + "Hand"), Vector3.ONE)
+	# الرسغ: شبه مستقيم، بس ميلة خفيفة لتحت عشان المقبض يطلع من تحت القبضة
+	var mb := skel.find_bone(gs + "HandMiddle1")
+	if mb >= 0:
+		var ho := skel.get_bone_global_pose(hb).origin; var md := skel.get_bone_global_pose(mb).origin
+		var d := md - ho
+		var flat := Vector3(d.x, 0.0, d.z).normalized() * d.length()
+		_aim_bone(hb, mb, ho + flat.lerp(Vector3(0, -d.length(), 0), 0.2), 0.6)
+	_grip_lantern(gs)
 
 # قبضة الفانوس: الرسغ شبه مستقيم، الأصابع الأربعة ملفوفة حول المقبض والإبهام فوقها
 func _palm_normal(side: String) -> Vector3:
@@ -492,7 +500,7 @@ func _process(delta: float) -> void:
 		var acc: Vector3 = (v - prev_hv) / maxf(delta, 0.001)
 		if t < 0.1: acc = Vector3.ZERO; v = Vector3.ZERO
 		prev_hand = hp; prev_hv = v
-		var L := 0.22
+		var L := 0.22 + LAN_DROP
 		var aa: float = -(9.8 / L) * sin(lan_ang) - (acc.x / L) * cos(lan_ang) * 0.35 - lan_vel * 3.2
 		aa += wind_vec.x * (10.0 + 6.0 * noise.get_noise_1d(t * 3.0 + 400.0))   # دفعة الريح على الفانوس
 		lan_vel += clampf(aa, -80.0, 80.0) * delta
@@ -516,7 +524,7 @@ func _process(delta: float) -> void:
 	hero_light.light_color = col
 	hero_light.global_position = lantern.global_position + Vector3(0, 0.15, 0.7)
 	lan_light.omni_range = 7.0 * (0.98 + f * 0.02)
-	lan_light.position = Vector3(0, -0.19, 0.12) + Vector3(noise.get_noise_1d(t * 9 + 50), noise.get_noise_1d(t * 9 + 80), 0) * 0.0
+	lan_light.position = Vector3(0, -0.19 - LAN_DROP, 0.12) + Vector3(noise.get_noise_1d(t * 9 + 50), noise.get_noise_1d(t * 9 + 80), 0) * 0.0
 	halo.modulate = Color(col.r, col.g, col.b, 0.16 * amt)
 	if hiss: hiss.volume_db = -31.0 + f * 5.0 - gutter * 10.0
 	lan_flame.scale = Vector3(1.0, 1.0 + f * 0.25 - wind * 0.15, 1.0) * (0.85 + amt * 0.15)
@@ -678,21 +686,26 @@ func _cylm(r1: float, r2: float, h: float, seg := 14) -> CylinderMesh:
 	var c := CylinderMesh.new(); c.top_radius = r1; c.bottom_radius = r2; c.height = h; c.radial_segments = seg; c.rings = 1
 	return c
 
+const LAN_DROP := 0.07
 func _build_lantern() -> void:
 	var metal := Color(0.13, 0.12, 0.11); var brass := Color(0.22, 0.17, 0.09)
 	# المقبض: قوس من قطع صغيرة
-	for i in 9:
-		var a := lerpf(-PI * 0.5, PI * 0.5, i / 8.0)
-		var b := BoxMesh.new(); b.size = Vector3(0.024, 0.006, 0.006)
-		_lan_part(b, Vector3(sin(a) * 0.065, -0.045 + cos(a) * 0.045, 0), metal, Vector3(0, 0, -rad_to_deg(a)))
+	# المقبض أطول (يرفع الفانوس تحت القبضة بمسافة واضحة) ولونه نحاسي فاتح عشان يبان
+	var bail := Color(0.42, 0.33, 0.2)
+	var bh := 0.045 + LAN_DROP
+	for i in 17:
+		var a := lerpf(-PI * 0.5, PI * 0.5, i / 16.0)
+		var tg := Vector2(cos(a) * 0.065, -sin(a) * bh)
+		var b := BoxMesh.new(); b.size = Vector3(tg.length() * PI / 16.0 + 0.004, 0.007, 0.007)
+		_lan_part(b, Vector3(sin(a) * 0.065, -bh + cos(a) * bh, 0), bail, Vector3(0, 0, rad_to_deg(tg.angle())))
 	# الغطاء العلوي (مخروط) والمدخنة
-	_lan_part(_cylm(0.016, 0.02, 0.02), Vector3(0, -0.055, 0), metal)
-	_lan_part(_cylm(0.02, 0.06, 0.035), Vector3(0, -0.08, 0), metal)
-	_lan_part(_cylm(0.062, 0.062, 0.008), Vector3(0, -0.1, 0), metal)
+	_lan_part(_cylm(0.016, 0.02, 0.02), Vector3(0, -0.055 - LAN_DROP, 0), metal)
+	_lan_part(_cylm(0.02, 0.06, 0.035), Vector3(0, -0.08 - LAN_DROP, 0), metal)
+	_lan_part(_cylm(0.062, 0.062, 0.008), Vector3(0, -0.1 - LAN_DROP, 0), metal)
 	# الزجاجة: منتفخة في الوسط
 	lan_globe = MeshInstance3D.new()
 	var sp := SphereMesh.new(); sp.radius = 0.052; sp.height = 0.13; sp.radial_segments = 16; sp.rings = 8
-	lan_globe.mesh = sp; lan_globe.position = Vector3(0, -0.17, 0)
+	lan_globe.mesh = sp; lan_globe.position = Vector3(0, -0.17 - LAN_DROP, 0)
 	var gm := StandardMaterial3D.new()
 	gm.albedo_color = Color(0.9, 0.55, 0.25, 0.3); gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	gm.emission_enabled = true; gm.emission = Color(1.0, 0.55, 0.22); gm.emission_energy_multiplier = 0.35
@@ -705,22 +718,22 @@ func _build_lantern() -> void:
 	for i in 4:
 		var a := i * PI * 0.5 + PI * 0.25
 		var w := BoxMesh.new(); w.size = Vector3(0.005, 0.13, 0.005)
-		_lan_part(w, Vector3(cos(a) * 0.056, -0.17, sin(a) * 0.056), metal)
+		_lan_part(w, Vector3(cos(a) * 0.056, -0.17 - LAN_DROP, sin(a) * 0.056), metal)
 	var tor := TorusMesh.new(); tor.inner_radius = 0.053; tor.outer_radius = 0.059; tor.rings = 16; tor.ring_segments = 4
-	_lan_part(tor, Vector3(0, -0.17, 0), metal)
+	_lan_part(tor, Vector3(0, -0.17 - LAN_DROP, 0), metal)
 	# الفتيل واللهب الصغير داخل الزجاجة
-	_lan_part(_cylm(0.012, 0.016, 0.014), Vector3(0, -0.218, 0), brass)
+	_lan_part(_cylm(0.012, 0.016, 0.014), Vector3(0, -0.218 - LAN_DROP, 0), brass)
 	lan_flame = MeshInstance3D.new()
 	var fm := SphereMesh.new(); fm.radius = 0.009; fm.height = 0.034; fm.radial_segments = 8; fm.rings = 4
-	lan_flame.mesh = fm; lan_flame.position = Vector3(0, -0.195, 0)
+	lan_flame.mesh = fm; lan_flame.position = Vector3(0, -0.195 - LAN_DROP, 0)
 	var flm := StandardMaterial3D.new(); flm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	flm.albedo_color = Color(1.0, 0.85, 0.55); flm.emission_enabled = true; flm.emission = Color(1.0, 0.7, 0.35); flm.emission_energy_multiplier = 1.6
 	lan_flame.material_override = flm; lan_flame.layers = 2; lan_flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	lantern.add_child(lan_flame)
 	# الخزان: قاعدة أعرض
-	_lan_part(_cylm(0.05, 0.05, 0.012), Vector3(0, -0.232, 0), metal)
-	_lan_part(_cylm(0.058, 0.066, 0.045), Vector3(0, -0.26, 0), brass)
-	_lan_part(_cylm(0.066, 0.064, 0.008), Vector3(0, -0.286, 0), metal)
+	_lan_part(_cylm(0.05, 0.05, 0.012), Vector3(0, -0.232 - LAN_DROP, 0), metal)
+	_lan_part(_cylm(0.058, 0.066, 0.045), Vector3(0, -0.26 - LAN_DROP, 0), brass)
+	_lan_part(_cylm(0.066, 0.064, 0.008), Vector3(0, -0.286 - LAN_DROP, 0), metal)
 
 
 
