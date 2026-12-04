@@ -41,6 +41,7 @@ var gutter := 0.0
 var gutter_t := 1.0
 var foot_down := {"LeftFoot": false, "RightFoot": false}
 var hand_bone := -1
+var lantern_raise := 1.0   # ١ مرفوع قدّام، ٠ نازل جنبه
 var blob: MeshInstance3D
 
 # ---- اللعب: الحركة (لعبة نجاة: ما فيه سلاح) ----
@@ -367,7 +368,8 @@ func _pose_cautious(delta: float) -> void:
 	var chest := skel.get_bone_global_pose(skel.find_bone("Spine")).origin
 	var rpole := Vector3(-0.6, -1.0, -0.2); var lpole := Vector3(0.6, -1.0, -0.2)
 	# المشي: الفانوس مرفوع قدام الصدر يتبع الجسم بتأخير بسيط
-	var goal := chest + Vector3(-9.0, -10.0, 34.0) * CM
+	# مطفي: اليد نازلة جنبه ماسكة الفانوس؛ مشتعل: مرفوع قدّام يضوي الطريق
+	var goal := chest + Vector3(-9.0, -10.0, 34.0).lerp(Vector3(-20.0, -48.0, 17.0), 1.0 - smoothstep(0.0, 1.0, lantern_raise)) * CM
 	if hold_t == Vector3.ZERO: hold_t = goal
 	hold_t = hold_t.lerp(goal, 1.0 - exp(-delta * 5.0))
 	# الفانوس باليد البعيدة عن الكاميرا: يمين لما يمشي يمين، ويسار لما يمشي يسار

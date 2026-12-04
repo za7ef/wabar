@@ -107,7 +107,8 @@ var npc_sitmod := {}       # الاسم -> SitPose
 var npc_sitamt := {}       # ١ قاعد، ٠ واقف
 var npc_sitgoal := {}
 var npc_turning := {}      # يلف بخطوات (مو يدور مكانه)
-var npc_resit := {}        # يرجع يقعد بعد ما يلف لمكانه
+var npc_resit := {}
+var npc_back := {}         # الاسم -> وقفته الأصلية، يرجع لها لما يبعد البطل وتخلص السالفة        # يرجع يقعد بعد ما يلف لمكانه
 const SitPose := preload("res://anim/sit_pose.gd")
 ## أهل البلد: نفس هياكل الدليلين بثياب بيض (ثوب حساوي) — النسخة الأولى من مجسّماتهم ضاعت قبل الرفع
 const TOWN_TEX := {"t_a": "res://npc/town_elder_tex.png", "t_c": "res://npc/town_elder_tex.png", "t_e": "res://npc/town_elder_tex.png",
@@ -1066,7 +1067,8 @@ func talk() -> void:
 	var lines: Array = TOWN_TALK[k]
 	var i: int = talk_i.get(k, 0)
 	talk_i[k] = (i + 1) % lines.size()
-	var keep = npc_stand.get(k)
+	# الوقفة الأصلية تنحفظ مرة وحدة؛ يرجع لها بس لما البطل يبعد (مو بين سطر وسطر ولا بين سالفة وسالفة)
+	if not npc_back.has(k): npc_back[k] = npc_stand.get(k)
 	_converse(k, "hero")
 	cam_focus = null   # الكاميرا تبقى على البطل (هو واقف جنبه)
 	npc_resit.erase(k)
@@ -1075,9 +1077,7 @@ func talk() -> void:
 		return npc_sitamt.get(k, 0.0) <= 0.0 and not npc_turning.get(k, false)
 	_dialogue([{"who": NAME_HERO, "line": lines[i][0]},
 		{"who": TOWN_NAMES[k], "line": lines[i][1], "wait": ready}],
-		func():
-			if keep != null: npc_stand[k] = keep
-			if npc_sit.get(k, false): npc_resit[k] = true)   # يلف لمكانه وبعدين يقعد
+		func(): pass)
 
 func toggle_lantern() -> void:
 	lantern_on = not lantern_on
@@ -1170,6 +1170,7 @@ func _ready() -> void:
 	hero.position.x = 0.5
 	cam.position.x = hero.position.x + 0.9
 	hero_head = Node3D.new(); add_child(hero_head)
+	lantern_raise = 0.0   # يبدأ الفصل والفانوس مطفي
 	# القافلة: أربع ذلول مربوطة قطار، وجهها شرق
 	for i in camels.size():
 		_npc(camels[i], "res://npc/camel.glb", randf_range(2.6, 2.8), CAMEL_XS[i], -1.5, 1.0)   # ورا خط البطل عشان ما يمشي داخلها
@@ -1263,6 +1264,14 @@ func _process(delta: float) -> void:
 	phase_t += delta
 	_town_sound(delta)
 	_update_dialogue(delta)
+	lantern_raise = move_toward(lantern_raise, 1.0 if lantern_on else 0.0, delta * 1.6)
+	# يظل واقف وجهه للبطل لين تخلص السالفة كلها ويبعد البطل، وبعدين يلف لمكانه ويقعد
+	for k in npc_back.keys():
+		if has_meta("talking") or absf(npcs[k].position.x - hero.position.x) < 2.4: continue
+		if npc_back[k] != null: npc_stand[k] = npc_back[k]
+		else: npc_stand.erase(k)
+		if npc_sit.get(k, false): npc_resit[k] = true
+		npc_back.erase(k)
 	if hero_head: hero_head.global_position = hero.global_position + Vector3(0, 1.55, 0)
 	# الشخصيات والذلول كلها تتحدث بلقطات ثابتة (StepAnim) مثل البطل
 	var sdt := StepAnim.of(self).step_dt
@@ -1287,12 +1296,20 @@ func _process(delta: float) -> void:
 	if not lantern_on:
 		lan_light.light_energy = 0.0; hero_light.light_energy = 0.0
 		halo.visible = false; lan_flame.visible = false
-		(lan_globe.material_override as StandardMaterial3D).emission_energy_multiplier = 0.0
+		# مطفي تمامًا: زجاجة معتمة بدون أي توهج برتقالي
+		var gmo := lan_globe.material_override as StandardMaterial3D
+		gmo.emission_enabled = false
+		gmo.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+		gmo.albedo_color = Color(0.22, 0.22, 0.21, 0.35)
 		for c in lantern.get_children():
 			if c is Sprite3D: c.visible = false
 		if hiss: hiss.volume_db = -80.0
 	else:
 		halo.visible = true; lan_flame.visible = true
+		var gmn := lan_globe.material_override as StandardMaterial3D
+		gmn.emission_enabled = true
+		gmn.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		gmn.albedo_color = Color(0.9, 0.55, 0.25, 0.3)
 		for c in lantern.get_children():
 			if c is Sprite3D: c.visible = true
 	if not controlled: return
