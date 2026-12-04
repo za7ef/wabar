@@ -455,7 +455,7 @@ func _toonify(n: Node) -> void:
 			sm.shader = load("res://fx/toon.gdshader")
 			if src is StandardMaterial3D:
 				sm.set_shader_parameter("albedo_tex", src.albedo_texture)
-			sm.set_shader_parameter("flutter", 0.08 if mi.name in ["Mishlah", "Shmagh", "ThobeHem"] else 0.0)
+			sm.set_shader_parameter("flutter", 0.08 if mi.name in ["Mishlah", "Shmagh", "ThobeHem"] else 1.0)
 			var ol := ShaderMaterial.new()
 			ol.shader = load("res://fx/outline.gdshader")
 			sm.next_pass = ol
