@@ -1105,8 +1105,8 @@ func _converse(a: String, b: String) -> void:
 
 ## شغل الثلاثة وقت التحميل: عبدالله يمسح على رقبة ذلول، الشاب يربط الخطام على وجه الذلول الأولى بالصف، والشايب يشد الحزام
 func _start_busy() -> void:
-	busy_want["philby"] = ["pet", CAMEL_XS[1] + 1.25, BUSY_Z, 90.0]
-	busy_want["young"] = ["halter", CAMEL_XS[3] + 2.35, -2.0, 180.0]
+	# بطلب محمد: الشايب بس يشتغل (يشد الحزام)، والاثنين الباقين واقفين وقفة طبيعية جنب الذلول
+	npc_stand.erase("philby"); npc_stand.erase("young")
 	strap_i = 0; strap_t = 6.0
 	busy_want["old"] = ["strap", CAMEL_XS[0] - 0.15, BUSY_Z, 90.0]
 	for k in busy_want: _busy_go(k)
