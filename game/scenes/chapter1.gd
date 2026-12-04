@@ -271,19 +271,34 @@ func _house(x: float, z: float, w: float, h: float, d: float, tone: Color, door 
 		for k in 3:
 			_bx(Vector3(0.04, 0.75, 0.05), Vector3(wx - 0.2 + k * 0.2, h - 1.9, fz + 0.05), _flat(WOOD))
 
-## نخلة ثلاثية الأبعاد: جذع بحلقات وتاج سعف متدلّي
+## نخلة: جذع بحلقات، وتاج سعف كل سعفة مقوّسة لتحت (قطع مسطّحة تضيق لين الطرف)، وكم سعفة طالعة لفوق بالوسط
 func _palm(x: float, z: float, h: float, lean: float) -> void:
 	var root := Node3D.new(); root.position = Vector3(x, 0, z); root.rotation_degrees.z = lean; add_child(root)
-	var segs := 7
+	var segs := 8
 	for i in segs:
-		var c := CylinderMesh.new(); c.top_radius = 0.17 - i * 0.008; c.bottom_radius = 0.2 - i * 0.008
+		var c := CylinderMesh.new(); c.top_radius = 0.16 - i * 0.006; c.bottom_radius = 0.19 - i * 0.006
 		c.height = h / segs; c.radial_segments = 7; c.rings = 1
 		_piece(c, Vector3(0, (i + 0.5) * h / segs, 0), _mud(Color(0.33, 0.25, 0.17)), Vector3.ZERO, root)
-	var fr := BoxMesh.new(); fr.size = Vector3(2.0, 0.03, 0.34)
-	for i in 11:
-		var a := i * 360.0 / 11.0
-		var pivot := Node3D.new(); pivot.position = Vector3(0, h, 0); pivot.rotation_degrees = Vector3(0, a, -20.0 - (i % 3) * 14.0); root.add_child(pivot)
-		_piece(fr, Vector3(0.95, 0, 0), _flat(Color(0.16, 0.22, 0.12)), Vector3(0, 0, -12), pivot)
+	# رقبة التاج: كرانيف قصيرة
+	var kn := CylinderMesh.new(); kn.top_radius = 0.26; kn.bottom_radius = 0.17; kn.height = 0.45; kn.radial_segments = 7
+	_piece(kn, Vector3(0, h - 0.1, 0), _mud(Color(0.30, 0.22, 0.14)), Vector3.ZERO, root)
+	var green := _flat(Color(0.16, 0.22, 0.12)); var green2 := _flat(Color(0.13, 0.19, 0.10))
+	var n := 16
+	for i in n:
+		var a := i * 360.0 / n + randf_range(-8.0, 8.0)
+		var up := i % 4 == 0   # سعف جديد طالع لفوق
+		var pivot := Node3D.new(); pivot.position = Vector3(0, h + 0.1, 0); pivot.rotation_degrees = Vector3(0, a, 0); root.add_child(pivot)
+		var node := pivot
+		var pitch := (35.0 if up else randf_range(-5.0, 15.0))
+		var seg_l := 0.5 if up else 0.62
+		for k in 4:
+			var sw := 0.36 - k * 0.07
+			var b := BoxMesh.new(); b.size = Vector3(seg_l, 0.025, sw)
+			var hinge := Node3D.new(); hinge.rotation_degrees = Vector3(0, 0, pitch); node.add_child(hinge)
+			_piece(b, Vector3(seg_l * 0.5, 0, 0), green if (i + k) % 2 == 0 else green2, Vector3(randf_range(-12, 12), 0, 0), hinge)
+			var nxt := Node3D.new(); nxt.position = Vector3(seg_l, 0, 0); hinge.add_child(nxt)
+			node = nxt
+			pitch = (-12.0 if up else -22.0 - k * 4.0)   # كل قطعة تنحني لتحت أكثر من اللي قبلها
 
 ## صف بيوت على السكة من x0 لين x1
 func _row(x0: float, x1: float, z: float, hmin: float, hmax: float, seed_i: int) -> void:
@@ -389,20 +404,28 @@ func _fire(x: float, z: float) -> void:
 
 ## بوابة البلد: سور طين بأبراج دائرية، والبوابة بعتبة خشب مستوية
 func _gate(gx: float) -> void:
-	# السور والأبراج ورا مسار القافلة، والجسر فوقها: يمرّون تحته بدون ما يدخلون بالطين
+	# مثل مدخل الساباط: السور ورا المسار، وفوق المسار سقف البوابة، وقدّام المسار جدار البوابة الأمامي
+	# بوجه مسطّح للكاميرا. القافلة تمرّ وراه (تختفي) وتطلع من الجهة الثانية، بدون جدران مايلة.
 	var wall_h := 5.6
-	_bx(Vector3(4.0, wall_h, 1.2), Vector3(gx - 3.5, wall_h * 0.5, -3.5), _mud(MUD))
-	_bx(Vector3(4.0, wall_h, 1.2), Vector3(gx + 3.5, wall_h * 0.5, -3.5), _mud(MUD))
+	_bx(Vector3(12.0, wall_h, 1.2), Vector3(gx, wall_h * 0.5, -3.5), _mud(MUD))   # السور ورا
 	var pr := PrismMesh.new(); pr.size = Vector3(0.36, 0.38, 0.16)
-	for k in int(11.0 / 0.55):
-		_piece(pr, Vector3(gx - 5.4 + k * 0.55, wall_h + 0.19, -2.9), _mud(MUD))
-	_tower(gx - 2.4, -4.2, 1.5, 7.4)
-	_tower(gx + 2.4, -4.2, 1.5, 7.4)
-	_bx(Vector3(6.4, 1.6, 5.2), Vector3(gx, 5.0, -1.8), _mud(MUD_DARK))   # الجسر فوق البوابة
-	var lc := CylinderMesh.new(); lc.top_radius = 0.1; lc.bottom_radius = 0.1; lc.height = 5.2; lc.radial_segments = 6
-	for k in 9:
-		_piece(lc, Vector3(gx - 1.6 + k * 0.4, 4.15, -1.8), _flat(WOOD), Vector3(90, 0, 0))
-	_bx(Vector3(0.14, 3.6, 1.6), Vector3(gx - 1.5, 1.8, -2.9), _flat(WOOD), Vector3(0, -12, 0))   # مصراع مفتوح
+	for k in int(12.0 / 0.55):
+		_piece(pr, Vector3(gx - 5.9 + k * 0.55, wall_h + 0.19, -2.9), _mud(MUD))
+	_tower(gx - 4.6, -4.4, 1.5, 7.4)
+	_tower(gx + 4.6, -4.4, 1.5, 7.4)
+	# سقف البوابة فوق المسار (جذوع من تحت)
+	_bx(Vector3(4.4, 1.8, 5.6), Vector3(gx, 4.7, -0.3), _mud(MUD_DARK))
+	var lc := CylinderMesh.new(); lc.top_radius = 0.09; lc.bottom_radius = 0.09; lc.height = 5.6; lc.radial_segments = 6
+	for k in 8:
+		_piece(lc, Vector3(gx - 1.9 + k * 0.54, 3.77, -0.3), _flat(WOOD), Vector3(90, 0, 0))
+	# الجدار الأمامي: قطعة وحدة مسطّحة قدّام المسار تغطي اللي يمرّون وراها
+	_bx(Vector3(3.2, wall_h, 0.6), Vector3(gx, wall_h * 0.5, 2.7), _mud(MUD))
+	_bx(Vector3(3.3, 0.55, 0.66), Vector3(gx, 0.27, 2.7), _mud(MUD.darkened(0.3)))
+	for k in 6:
+		_piece(pr, Vector3(gx - 1.35 + k * 0.54, wall_h + 0.19, 3.0), _mud(MUD))
+	var tri := PrismMesh.new(); tri.size = Vector3(0.22, 0.24, 0.04)
+	for k in 3:
+		_piece(tri, Vector3(gx - 0.4 + k * 0.4, wall_h - 1.2, 3.005), _flat(HOLE))
 
 ## ساقية ري بين النخل (عيون الأحساء وسواقيها)
 func _channel(a: float, b: float, z: float) -> void:
@@ -475,9 +498,7 @@ func _build_set() -> void:
 		_palm(-14.0 + k * 3.4 + randf_range(-1.0, 1.0), randf_range(-16.0, -22.0), randf_range(7.0, 10.0), randf_range(-8, 8))
 	# مقدمة المشهد: ظلال نخل وزوايا بيوت قريبة من الكاميرا
 	for fgx in [3.5, 27.5, 55.0, 95.0, 131.0, 176.0, 192.0, 200.0, 220.0]:
-		var img: Texture2D = tex("res://art/fg_0.png")
-		var h: float = img.get_height() / 581.0 * 2.6
-		plane("res://art/fg_0.png", "", Vector2(h * img.get_width() / img.get_height(), h), Vector3(fgx, h * 0.5 - 0.08, 5.0), false, Color(1, 1, 1))
+		_palm(fgx, 5.0, randf_range(3.6, 4.4), randf_range(-8, 8))   # نخل قريب من الكاميرا بنفس أسلوب الباقي
 
 func _tower(x: float, z: float, r: float, h: float) -> void:
 	var c := CylinderMesh.new(); c.top_radius = r * 0.88; c.bottom_radius = r; c.height = h; c.radial_segments = 14
@@ -1173,16 +1194,17 @@ func _ready() -> void:
 	lantern_raise = 0.0   # يبدأ الفصل والفانوس مطفي
 	# القافلة: أربع ذلول مربوطة قطار، وجهها شرق
 	for i in camels.size():
-		_npc(camels[i], "res://npc/camel.glb", randf_range(2.6, 2.8), CAMEL_XS[i], -1.5, 1.0)   # ورا خط البطل عشان ما يمشي داخلها
+		_npc(camels[i], "res://npc/camel.glb", randf_range(2.6, 2.8), CAMEL_XS[i], -2.0, 1.0)   # ورا خط البطل عشان ما يمشي داخلها
 		camel_load[camels[i]] = 0
 	_camel_rest_pose()
 	for i in camels.size() - 1:
 		var cm := CylinderMesh.new(); cm.top_radius = 0.015; cm.bottom_radius = 0.015; cm.height = 1.0; cm.radial_segments = 4
 		var rp := MeshInstance3D.new(); rp.mesh = cm; rp.material_override = _flat(Color(0.3, 0.24, 0.16)); add_child(rp)
 		ropes.append(rp)
+	# مسارات المشي قدّام صف الذلول (z -1.5، عرض الذلول ~٠٫٨ م) عشان ما أحد يدخل في جسمها
 	_npc("philby", "res://npc/philby.glb", 1.76, MEET_X, -0.3, -1.0)
-	_npc("old", "res://npc/old_guide.glb", 1.70, SQUARE0 + 1.0, -1.3, -1.0)
-	_npc("young", "res://npc/young_guide.glb", 1.74, SQUARE0 + 2.3, -1.6, -1.0)
+	_npc("old", "res://npc/old_guide.glb", 1.70, SQUARE0 + 1.0, -0.55, -1.0)
+	_npc("young", "res://npc/young_guide.glb", 1.74, SQUARE0 + 2.3, -0.8, -1.0)
 	npc_stand["old"] = 180.0; npc_stand["young"] = -90.0
 	# أهل البلد قبل الفجر: اثنين يتدفّون على النار، وواحد رايح للمسجد، واثنين عند نار ثانية، وحارس عند البوابة
 	var town := [["t_a", "town_elder", 12.9, -2.4, -40.0, true], ["t_b", "town_man", 15.1, -2.4, -140.0, true],
@@ -1300,7 +1322,7 @@ func _process(delta: float) -> void:
 		var gmo := lan_globe.material_override as StandardMaterial3D
 		gmo.emission_enabled = false
 		gmo.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
-		gmo.albedo_color = Color(0.22, 0.22, 0.21, 0.35)
+		gmo.albedo_color = Color(0.13, 0.13, 0.13, 0.85)   # زجاج مدخّن: ما يبان الفتيل النحاسي ولا أي لون أصفر
 		for c in lantern.get_children():
 			if c is Sprite3D: c.visible = false
 		if hiss: hiss.volume_db = -80.0
