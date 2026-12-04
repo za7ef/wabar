@@ -22,25 +22,35 @@ func _process(d):
 	match w.phase:
 		"walk", "walk2":
 			dir = 1.0
-			if not full and not cut1 and hx > 7.5: cut1 = true; _snap(14.0)
-			if not full and not cut2 and w.phase == "walk2" and hx > 23.0: cut2 = true; _snap(26.5)
+			if not full and not cut1 and hx > 18.0: cut1 = true; _snap(36.0)
+			if not full and not cut2 and w.phase == "walk2" and hx > 62.0: cut2 = true; _snap(96.0)
+		"greet":
+			if hx < w.MEET_X - 3.5: dir = 1.0
 		"dark":
 			wait += 1
 			if wait > 40 and not w.lantern_on: w.toggle_lantern()
 		"load":
 			var tx := 0.0
 			if w.carried != null:
-				tx = w.npcs["camel"].position.x - 1.2
+				# أقرب ذلول فيها مكان
+				var bd := 1e9
+				for ck in w.camels:
+					if w.camel_load[ck] < w.LOAD_SLOTS.size():
+						var dd := absf(w.npcs[ck].position.x - hx)
+						if dd < bd: bd = dd; tx = w.npcs[ck].position.x - 1.0
 			else:
 				var best = null
+				var bd2 := 1e9
 				for it in w.items:
-					if it["state"] == "ground": best = it; break
+					if it["state"] == "ground" and absf(it["node"].position.x - hx) < bd2:
+						bd2 = absf(it["node"].position.x - hx); best = it
 				if best == null: return false
 				tx = best["node"].position.x
-				# المقطع: بعد حملين، الباقي يتحمّل مقصوص
 				if not full and w.loaded >= 2:
 					for it in w.items:
-						if it["state"] == "ground": w._load_on_camel(it)
+						if it["state"] == "ground":
+							for ck in w.camels:
+								if w.camel_load[ck] < w.LOAD_SLOTS.size(): w._load_on_camel(it, ck); break
 					return false
 			if absf(tx - hx) > 0.35: dir = signf(tx - hx)
 			else:
@@ -53,5 +63,5 @@ func _process(d):
 		done_t = n
 		print("CH1_DONE frames=", n, " seconds=", n / 30.0, " loaded=", w.loaded)
 	if done_t > 0 and n > done_t + 150: quit()
-	if n > 30 * 400: print("CH1_TIMEOUT phase=", w.phase, " x=", hx); quit()
+	if n > 30 * 1200: print("CH1_TIMEOUT phase=", w.phase, " x=", hx); quit()
 	return false

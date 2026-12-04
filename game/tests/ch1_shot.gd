@@ -6,7 +6,7 @@ func _initialize():
 	w = load("res://scenes/chapter1.tscn").instantiate(); root.add_child(w)
 func _process(d):
 	n += 1
-	var xs := [2.0, 21.0, 33.0, 40.5, 49.5]
+	var xs := [14.0, 100.0, 147.0, 198.0, 222.0, 232.0]
 	var k := int(n / 40)
 	if k < xs.size() and n % 40 == 1:
 		w.hero.position.x = xs[k]; w.cam.position.x = xs[k] + 0.9; w.card.visible = false

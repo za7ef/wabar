@@ -1,22 +1,36 @@
 extends "res://scenes/walk3d.gd"
-## الفصل الأول: الهفوف، يناير ١٩٣٢.
-## قبل الفجر: الدليل يمشي في سكك الهفوف الطينية، يشعل الفانوس في الساباط المظلم،
-## ويحمّل القرب وأكياس التمر على الذلول، والدليل الشايب يقول جملته لفيلبي، وتطلع القافلة من البوابة.
-## الحوار الوحيد في الفصل جملة الدليل الشايب (معتمدة من القصة)، وفيلبي ما يرد.
+## الفصل الأول: الهفوف، يناير ١٩٣٢ (القصة: docs/story.md).
+## قبل الفجر: الدليل يمشي في سكك الهفوف، يشعل الفانوس في السوابيط المظلمة،
+## يمر على ناس يتدفّون على النار، ورايحين لصلاة الفجر، يوصل ساحة القافلة، والدليلين يسلّمون على عبدالله (فيلبي)،
+## يحمّل القرب وأكياس التمر والخروج على أربع ذلول، والدليل الشايب يقول جملته،
+## وتطلع القافلة من نخل البلد ومن البوابة للضباب.
+## الحوار كله: التحية (بطلب محمد ٢٠٢٦-١٢-٠٤) وجملة الشايب (من القصة). ما فيه أي سطر ثاني.
 
-const SABAT0 := 18.0      # بداية الساباط (ممر مسقوف مظلم)
-const SABAT1 := 25.0
-const CAMEL_X := 40.0
-const PHILBY_X := 43.6
-const OLD_X := 37.2
-const YOUNG_X := 33.2
-const GATE_X := 50.0
-const END_X := 56.5
+const SABATS := [[40.0, 48.0], [74.0, 86.0], [112.0, 118.0]]   # سوابيط: ممرات مسقوفة مظلمة
+const SQUARE0 := 120.0       # ساحة تجمّع القافلة
+const MEET_X := 127.0        # عبدالله (فيلبي) ينتظر هنا
+const PILE_A := 132.5        # مخزن الأحمال الأول
+const PILE_B := 158.5        # مخزن الأحمال الثاني
+const CAMEL_XS := [142.0, 145.6, 149.2, 152.8]
+const HEAD_X := 168.0        # راس القافلة
+const MOSQUE_X := 60.0
+const SUQ0 := 88.0           # رواق دكاكين (القيصرية كانت شرق الكوت)
+const SUQ1 := 110.0
+const GROVE0 := 186.0        # نخل داخل البلد (بين الكوت والنعاثل، لوريمر ١٩٠٨)
+const GROVE1 := 208.0
+const GATE_X := 214.0
+const END_X := 238.0
 const CAM_Y := 2.1
 const CAM_Z := 12.8
+const FIRES := [[14.0, -1.7], [100.0, -1.5]]   # نار تدفئة قدام الأبواب
+## النص كما في القصة المعتمدة (docs/story.md) بدون اختصار، والتحية بطلب محمد (2026-12-04)
+const GREET_OLD := "السلام عليكم."
+const GREET_PHILBY := "وعليكم السلام ورحمة الله."
+const NAME_OLD := "الدليل الشايب"
+const NAME_PHILBY := "عبدالله"
 const LINE_OLD := "يا طويل العمر، الرمل ما يرحم، اللي يتعدّى الماي ما يرجع له."
 
-var phase := "intro"       # intro, walk, dark, load, line, depart, end
+var phase := "intro"       # intro, walk, dark, walk2, greet, load, line, depart, end
 var lantern_on := false
 var items: Array = []      # [{node, kind, state: ground/carried/loaded}]
 var carried = null
@@ -24,6 +38,33 @@ var loaded := 0
 var npcs := {}
 var npc_walk := {}         # الاسم -> سرعة المشي الحالية (٠ = واقف)
 var npc_goal := {}
+var npc_look := {}
+var npc_idle_t := {}
+var npc_dir := {}          # الاسم -> الجهة (+١ شرق، -١ غرب)
+var npc_stand := {}        # الاسم -> زاوية الوقوف (اختياري)
+var npc_sit := {}          # الاسم -> جالس
+var camels := ["camel0", "camel1", "camel2", "camel3"]
+var camel_load := {}       # الذلول -> عدد أحمالها
+var camel_rest := 0.0      # لقطة الوقوف للذلول (الأرجل الأربع على الأرض)
+var camel_bones := {}      # الذلول -> [هيكل، عظم الراس، دوران الراس الأصلي، طور الحركة]
+var ropes: Array = []      # حبال القطار بين الذلول
+var hero_head: Node3D
+var fires: Array = []      # [ضو، لهب]
+var young_t := 8.0
+var total_items := 12
+
+## اتجاه الوجه: مجسّمات Tripo للبشر وجهها على +X المحلي، والذلول وجهها على -Z المحلي
+## (مقاسة من العظام: أصابع القدم والرأس). واقف = متنوّع، ماشي = جانبي على جهة المشي.
+func _yaw(key: String, dir: float, standing: bool) -> float:
+	if key.begins_with("camel"):
+		return -90.0 if dir > 0.0 else 90.0
+	if standing:
+		if npc_stand.has(key): return npc_stand[key]
+		# وقوف متنوّع: الشاب وجهه للشاشة، الشايب جانبي على اليمين، وعبدالله ثلاث أرباع على جهته
+		if key == "young": return -90.0
+		if key == "old": return 0.0 if dir > 0.0 else 180.0
+		return -30.0 if dir > 0.0 else 210.0
+	return 0.0 if dir > 0.0 else 180.0
 var ui: CanvasLayer
 var hint: Label
 var sub: RichTextLabel
@@ -44,7 +85,7 @@ func _mud_tex(c: Color, seed: int) -> ImageTexture:
 	for y in 128:
 		for x in 128:
 			var v := n.get_noise_2d(x, y) * 0.5 + n.get_noise_2d(x * 4.0, y * 4.0) * 0.18
-			img.set_pixel(x, y, Color(c.r * (1.0 + v * 0.35), c.g * (1.0 + v * 0.35), c.b * (1.0 + v * 0.32)))
+			img.set_pixel(x, y, Color(c.r * (1.0 + v * 0.6), c.g * (1.0 + v * 0.62), c.b * (1.0 + v * 0.66)))
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
 
@@ -109,7 +150,7 @@ func _bx(size: Vector3, pos: Vector3, mat: Material, rot := Vector3.ZERO) -> Mes
 
 const MUD := Color(0.60, 0.47, 0.33)
 const MUD_DARK := Color(0.50, 0.38, 0.27)
-const GYPSUM := Color(0.74, 0.68, 0.58)   # بيوت الهفوف كانت تُلبّس بالجص (لوريمر ١٩٠٨)
+const GYPSUM := Color(0.66, 0.58, 0.47)   # بيوت الهفوف كانت تُلبّس بالجص (لوريمر ١٩٠٨)
 const WOOD := Color(0.26, 0.17, 0.10)
 const HOLE := Color(0.03, 0.025, 0.02)
 
@@ -120,7 +161,7 @@ func _house(x: float, z: float, w: float, h: float, d: float, tone: Color, door 
 	_bx(Vector3(w, h, d), Vector3(x, h * 0.5, z), _mud(tone))
 	# حزام علوي خفيف وطوق القاعدة
 	_bx(Vector3(w + 0.08, 0.16, d + 0.08), Vector3(x, h - 0.45, z), _mud(tone.darkened(0.08)))
-	_bx(Vector3(w + 0.06, 0.35, d + 0.06), Vector3(x, 0.17, z), _mud(tone.darkened(0.15)))
+	_bx(Vector3(w + 0.06, 0.55, d + 0.06), Vector3(x, 0.27, z), _mud(tone.darkened(0.3)))
 	# الشُرَف المثلثة على حافة السطح
 	var pr := PrismMesh.new(); pr.size = Vector3(0.36, 0.38, 0.16)
 	var n := int(w / 0.55)
@@ -167,71 +208,196 @@ func _palm(x: float, z: float, h: float, lean: float) -> void:
 		var pivot := Node3D.new(); pivot.position = Vector3(0, h, 0); pivot.rotation_degrees = Vector3(0, a, -20.0 - (i % 3) * 14.0); root.add_child(pivot)
 		_piece(fr, Vector3(0.95, 0, 0), _flat(Color(0.16, 0.22, 0.12)), Vector3(0, 0, -12), pivot)
 
-func _build_set() -> void:
-	# الصف الأول: بيوت دور واحد على السكة (السطوح والشُرَف ظاهرة فوق)
-	var xs := -10.0
+## صف بيوت على السكة من x0 لين x1
+func _row(x0: float, x1: float, z: float, hmin: float, hmax: float, seed_i: int) -> void:
 	var tones := [MUD, GYPSUM, MUD_DARK, MUD, GYPSUM]
-	var i := 0
-	while xs < SABAT0 - 0.5:
-		var w := randf_range(3.6, 5.6)
-		_house(xs + w * 0.5, -2.6, w, randf_range(3.5, 4.3), 3.0, tones[i % tones.size()], i % 2 == 0, false)
-		xs += w; i += 1
-	# الساباط: بيت مبني فوق السكة، والسكة تمشي تحته في ظلام
-	_bx(Vector3(SABAT1 - SABAT0 + 1.6, 6.0, 3.0), Vector3((SABAT0 + SABAT1) * 0.5, 3.0, -2.6), _mud(MUD_DARK))
-	_bx(Vector3(SABAT1 - SABAT0 + 1.6, 2.2, 5.6), Vector3((SABAT0 + SABAT1) * 0.5, 3.9, 0.1), _mud(MUD_DARK))
+	var xs := x0
+	var i := seed_i
+	while xs < x1 - 2.0:
+		var w := minf(randf_range(3.6, 5.8), x1 - xs)
+		_house(xs + w * 0.5, z, w, randf_range(hmin, hmax), 3.0, tones[i % tones.size()], i % 2 == 0, false)
+		xs += w + (randf_range(0.0, 0.8) if z < -3.0 else 0.0); i += 1
+
+## ساباط: بيت مبني فوق السكة، والسكة تمشي تحته في ظلام
+func _sabat(a: float, b: float) -> void:
+	_bx(Vector3(b - a + 1.6, 6.0, 3.0), Vector3((a + b) * 0.5, 3.0, -2.6), _mud(MUD_DARK))
+	_bx(Vector3(b - a + 1.6, 2.2, 5.6), Vector3((a + b) * 0.5, 3.9, 0.1), _mud(MUD_DARK))
 	var cy := CylinderMesh.new(); cy.top_radius = 0.09; cy.bottom_radius = 0.09; cy.height = 5.4; cy.radial_segments = 6
-	var bx := SABAT0 - 0.6
-	while bx < SABAT1 + 0.7:
+	var bx := a - 0.6
+	while bx < b + 0.7:
 		_piece(cy, Vector3(bx, 2.77, 0.1), _flat(WOOD), Vector3(90, 0, 0))   # جذوع السقف من تحت
 		bx += 0.55
-	for px in [SABAT0 - 0.4, SABAT1 + 0.4]:
+	for px in [a - 0.4, b + 0.4]:
 		_bx(Vector3(0.5, 2.8, 0.5), Vector3(px, 1.4, 2.6), _mud(MUD_DARK))   # دعامتين من قدّام
+	if b - a > 9.0:
+		_bx(Vector3(0.5, 2.8, 0.5), Vector3((a + b) * 0.5, 1.4, 2.6), _mud(MUD_DARK))
 	var pr := PrismMesh.new(); pr.size = Vector3(0.36, 0.38, 0.16)
-	for k in int((SABAT1 - SABAT0 + 1.6) / 0.55):
-		_piece(pr, Vector3(SABAT0 - 0.8 + (k + 0.5) * 0.55, 5.19, 2.82), _mud(MUD_DARK))
-	# بعد الساباط: ساحة تجمع القافلة، بيوت أعلى ونخل
-	xs = SABAT1 + 0.8; i = 0
-	while xs < GATE_X - 3.0:
-		var w2 := randf_range(4.0, 6.0)
-		_house(xs + w2 * 0.5, -3.6, w2, randf_range(3.6, 4.6), 3.0, tones[(i + 2) % tones.size()], i % 2 == 1, false)
-		xs += w2 + randf_range(0.0, 1.2); i += 1
-	for px in [29.0, 36.0, 45.5]:
-		_palm(px, -5.6 + randf_range(-0.3, 0.3), randf_range(5.6, 6.8), randf_range(-6, 6))
-	# الصف الثاني: بيوت دورين خلف، يذوبون في الضباب
-	xs = -12.0; i = 0
-	while xs < GATE_X + 4.0:
-		var w3 := randf_range(4.5, 7.0)
-		_house(xs + w3 * 0.5, -13.0, w3, randf_range(5.0, 6.4), 4.0, tones[(i + 1) % tones.size()], false, true)
-		xs += w3 + randf_range(0.3, 2.5); i += 1
-	# سور البلد والبوابة: سور طين بأبراج دائرية، والبوابة بعتبة خشب مستوية (بدون أقواس)
+	for k in int((b - a + 1.6) / 0.55):
+		_piece(pr, Vector3(a - 0.8 + (k + 0.5) * 0.55, 5.19, 2.82), _mud(MUD_DARK))
+
+## مسجد الحي: جص أبيض، قبة صغيرة ومنارة حجر، وسراج على الباب (قبل صلاة الفجر)
+func _mosque(x: float) -> void:
+	_bx(Vector3(10.0, 4.6, 5.0), Vector3(x, 2.3, -4.6), _mud(GYPSUM.lightened(0.08)))
+	var pr := PrismMesh.new(); pr.size = Vector3(0.36, 0.38, 0.16)
+	for k in 18:
+		_piece(pr, Vector3(x - 4.75 + k * 0.56, 4.79, -2.18), _mud(GYPSUM.lightened(0.08)))
+	var dome := SphereMesh.new(); dome.radius = 1.9; dome.height = 2.4; dome.is_hemisphere = true
+	_piece(dome, Vector3(x - 1.0, 4.6, -5.4), _mud(GYPSUM.lightened(0.08)))
+	var mn := CylinderMesh.new(); mn.top_radius = 0.6; mn.bottom_radius = 0.85; mn.height = 10.0; mn.radial_segments = 10
+	_piece(mn, Vector3(x + 3.6, 5.0, -5.0), _mud(GYPSUM.lightened(0.04)))
+	var bal := CylinderMesh.new(); bal.top_radius = 1.0; bal.bottom_radius = 0.8; bal.height = 0.4; bal.radial_segments = 10
+	_piece(bal, Vector3(x + 3.6, 8.6, -5.0), _mud(GYPSUM))
+	var cap := CylinderMesh.new(); cap.top_radius = 0.05; cap.bottom_radius = 0.6; cap.height = 1.3; cap.radial_segments = 10
+	_piece(cap, Vector3(x + 3.6, 10.6, -5.0), _mud(GYPSUM))
+	# باب المسجد وفتحات جص هندسية
+	_bx(Vector3(1.4, 2.4, 0.08), Vector3(x - 2.5, 1.2, -2.07), _flat(WOOD))
+	_bx(Vector3(1.9, 0.22, 0.18), Vector3(x - 2.5, 2.52, -2.02), _flat(WOOD.darkened(0.2)))
+	for k in 4:
+		_bx(Vector3(0.5, 0.9, 0.05), Vector3(x + 0.2 + k * 1.1, 2.6, -2.08), _flat(HOLE))
+	var lamp := OmniLight3D.new(); lamp.light_color = Color(1.0, 0.66, 0.32); lamp.light_energy = 0.9
+	lamp.omni_range = 3.2; lamp.position = Vector3(x - 2.5, 2.9, -1.6); add_child(lamp)
+	var glass := SphereMesh.new(); glass.radius = 0.09; glass.height = 0.18
+	var gm := StandardMaterial3D.new(); gm.emission_enabled = true; gm.emission = Color(1.0, 0.7, 0.35); gm.emission_energy_multiplier = 3.0
+	gm.albedo_color = Color(1.0, 0.8, 0.5)
+	var g := MeshInstance3D.new(); g.mesh = glass; g.material_override = gm; g.position = Vector3(x - 2.5, 2.85, -1.95); add_child(g)
+
+## رواق دكاكين (مثل القيصرية): أعمدة طين وسقف جذوع قدّام دكاكين مقفلة بأبواب خشب
+func _arcade(a: float, b: float) -> void:
+	_bx(Vector3(b - a, 4.4, 3.0), Vector3((a + b) * 0.5, 2.2, -3.8), _mud(MUD))
+	_bx(Vector3(b - a, 0.35, 2.2), Vector3((a + b) * 0.5, 3.3, -1.3), _mud(MUD_DARK))   # سقف الرواق
+	var x := a + 0.4
+	var k := 0
+	while x < b:
+		_bx(Vector3(0.45, 3.1, 0.45), Vector3(x, 1.55, -0.4), _mud(MUD))   # عمود
+		if k % 1 == 0 and x + 1.2 < b:
+			_bx(Vector3(1.5, 2.2, 0.08), Vector3(x + 1.2, 1.1, -2.27), _flat(WOOD.darkened(0.1 * (k % 3))))   # باب دكان مقفل
+			_bx(Vector3(1.7, 0.16, 0.14), Vector3(x + 1.2, 2.3, -2.22), _flat(WOOD.darkened(0.25)))
+		x += 2.4; k += 1
+	var pr := PrismMesh.new(); pr.size = Vector3(0.36, 0.38, 0.16)
+	for i in int((b - a) / 0.55):
+		_piece(pr, Vector3(a + (i + 0.5) * 0.55, 4.59, -2.38), _mud(MUD))
+
+## نار تدفئة قبل الفجر (برد يناير): حطب وجمر ودلّة، وضو يرجف، وصوت طقطقة حقيقي (felix.blume، CC0)
+func _fire(x: float, z: float) -> void:
+	var root := Node3D.new(); root.position = Vector3(x, 0, z); add_child(root)
+	var lg := CylinderMesh.new(); lg.top_radius = 0.045; lg.bottom_radius = 0.05; lg.height = 0.7; lg.radial_segments = 6
+	for a in [0.0, 60.0, 120.0]:
+		_piece(lg, Vector3(0, 0.06, 0), _flat(Color(0.18, 0.12, 0.08)), Vector3(80, a, 0), root)
+	for i in 7:   # حجار حول النار
+		var st := SphereMesh.new(); st.radius = 0.1; st.height = 0.14; st.radial_segments = 6; st.rings = 3
+		var an := i * TAU / 7.0
+		_piece(st, Vector3(cos(an) * 0.42, 0.04, sin(an) * 0.42), _mud(Color(0.35, 0.32, 0.28)), Vector3.ZERO, root)
+	# دلّة على طرف الجمر
+	var dl := CylinderMesh.new(); dl.top_radius = 0.05; dl.bottom_radius = 0.1; dl.height = 0.24; dl.radial_segments = 10
+	_piece(dl, Vector3(0.3, 0.14, 0.12), _flat(Color(0.55, 0.42, 0.2)), Vector3.ZERO, root)
+	var spout := CylinderMesh.new(); spout.top_radius = 0.012; spout.bottom_radius = 0.025; spout.height = 0.16; spout.radial_segments = 6
+	_piece(spout, Vector3(0.39, 0.22, 0.12), _flat(Color(0.55, 0.42, 0.2)), Vector3(0, 0, -55), root)
+	# لهب: مخاريط مضيئة تتمايل
+	var fl := Node3D.new(); fl.position = Vector3(0, 0.1, 0); root.add_child(fl)
+	var fm := StandardMaterial3D.new(); fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fm.albedo_color = Color(1.0, 0.55, 0.15, 0.85); fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	for i in 3:
+		var cone := CylinderMesh.new(); cone.top_radius = 0.0; cone.bottom_radius = 0.12 - i * 0.025; cone.height = 0.42 - i * 0.08; cone.radial_segments = 8
+		var m := MeshInstance3D.new(); m.mesh = cone; m.material_override = fm
+		m.position = Vector3((i - 1) * 0.06, cone.height * 0.5, (i % 2) * 0.04); m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		fl.add_child(m)
+	var l := OmniLight3D.new(); l.light_color = Color(1.0, 0.55, 0.22); l.light_energy = 1.6; l.omni_range = 4.5
+	l.shadow_enabled = false; l.position = Vector3(0, 0.5, 0.2); root.add_child(l)
+	var snd := AudioStreamPlayer3D.new(); snd.stream = load("res://audio/fire_crackle.wav")
+	(snd.stream as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_FORWARD
+	(snd.stream as AudioStreamWAV).loop_end = (snd.stream as AudioStreamWAV).data.size() / 2
+	snd.volume_db = -9.0; snd.unit_size = 3.0; snd.max_distance = 18.0; snd.autoplay = true
+	root.add_child(snd)
+	fires.append([l, fl, randf() * 10.0])
+
+## بوابة البلد: سور طين بأبراج دائرية، والبوابة بعتبة خشب مستوية
+func _gate(gx: float) -> void:
 	var wall_h := 5.6
-	_bx(Vector3(4.0, wall_h, 1.2), Vector3(GATE_X - 3.5, wall_h * 0.5, -1.9), _mud(MUD))
-	_bx(Vector3(8.0, wall_h, 1.2), Vector3(GATE_X + 5.5, wall_h * 0.5, -1.9), _mud(MUD))
-	for k in int(13.0 / 0.55):
-		_piece(pr, Vector3(GATE_X - 5.4 + k * 0.55, wall_h + 0.19, -1.3), _mud(MUD))
-	_tower(GATE_X - 2.4, -2.4, 1.5, 7.4)
-	_tower(GATE_X + 2.4, -2.4, 1.5, 7.4)
-	_bx(Vector3(6.4, 1.6, 3.4), Vector3(GATE_X, 5.0, -0.9), _mud(MUD_DARK))   # الجسر فوق البوابة
+	_bx(Vector3(4.0, wall_h, 1.2), Vector3(gx - 3.5, wall_h * 0.5, -1.9), _mud(MUD))
+	_bx(Vector3(4.0, wall_h, 1.2), Vector3(gx + 3.5, wall_h * 0.5, -1.9), _mud(MUD))
+	var pr := PrismMesh.new(); pr.size = Vector3(0.36, 0.38, 0.16)
+	for k in int(11.0 / 0.55):
+		_piece(pr, Vector3(gx - 5.4 + k * 0.55, wall_h + 0.19, -1.3), _mud(MUD))
+	_tower(gx - 2.4, -2.4, 1.5, 7.4)
+	_tower(gx + 2.4, -2.4, 1.5, 7.4)
+	_bx(Vector3(6.4, 1.6, 3.4), Vector3(gx, 5.0, -0.9), _mud(MUD_DARK))   # الجسر فوق البوابة
 	var lc := CylinderMesh.new(); lc.top_radius = 0.1; lc.bottom_radius = 0.1; lc.height = 3.4; lc.radial_segments = 6
 	for k in 9:
-		_piece(lc, Vector3(GATE_X - 1.6 + k * 0.4, 4.15, -0.9), _flat(WOOD), Vector3(90, 0, 0))
-	# مصراع البوابة مفتوح على الجدار
-	_bx(Vector3(0.14, 3.6, 1.6), Vector3(GATE_X - 1.5, 1.8, -1.2), _flat(WOOD), Vector3(0, -12, 0))
-	# بعيد: الكوت (القلعة) بأبراجها، وقبة ومنارة مستوحاة من قصر إبراهيم، وغابة نخل الأحساء
-	_bx(Vector3(40.0, 8.0, 2.0), Vector3(10.0, 4.0, -28.0), _mud(MUD_DARK))
-	for tx in [-9.0, 4.0, 18.0, 29.0]:
+		_piece(lc, Vector3(gx - 1.6 + k * 0.4, 4.15, -0.9), _flat(WOOD), Vector3(90, 0, 0))
+	_bx(Vector3(0.14, 3.6, 1.6), Vector3(gx - 1.5, 1.8, -1.2), _flat(WOOD), Vector3(0, -12, 0))   # مصراع مفتوح
+
+## ساقية ري بين النخل (عيون الأحساء وسواقيها)
+func _channel(a: float, b: float, z: float) -> void:
+	_bx(Vector3(b - a, 0.12, 0.25), Vector3((a + b) * 0.5, 0.06, z - 0.5), _mud(MUD_DARK))
+	_bx(Vector3(b - a, 0.12, 0.25), Vector3((a + b) * 0.5, 0.06, z + 0.5), _mud(MUD_DARK))
+	var wm := StandardMaterial3D.new(); wm.albedo_color = Color(0.05, 0.07, 0.09); wm.roughness = 0.15; wm.metallic_specular = 0.8
+	var w := MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = Vector2(b - a, 0.75); w.mesh = pm
+	w.material_override = wm; w.position = Vector3((a + b) * 0.5, 0.03, z); add_child(w)
+
+## كثبان واطية برا البوابة
+func _dune(x: float, z: float, w: float, h: float) -> void:
+	var s := SphereMesh.new(); s.radius = 1.0; s.height = 2.0; s.radial_segments = 16; s.rings = 8
+	var m := _piece(s, Vector3(x, -h * 0.35, z), _mud(Color(0.58, 0.5, 0.38)))
+	m.scale = Vector3(w, h, w * 0.45)
+
+func _build_set() -> void:
+	seed(1932)
+	# الصف الأول على السكة (السطوح والشُرَف ظاهرة)، يتقطع عند السوابيط والمسجد والسوق والساحة
+	# حوش صغير مفتوح على السكة، فيه نار ودكّتين
+	_row(-10.0, FIRES[0][0] - 3.6, -2.6, 3.5, 4.3, 0)
+	_house(FIRES[0][0], -5.0, 7.2, 4.0, 3.0, GYPSUM, true, false)
+	_row(FIRES[0][0] + 3.6, SABATS[0][0] - 0.5, -2.6, 3.5, 4.3, 1)
+	_row(SABATS[0][1] + 0.8, MOSQUE_X - 5.2, -2.6, 3.6, 4.4, 1)
+	_mosque(MOSQUE_X)
+	_row(MOSQUE_X + 5.2, SABATS[1][0] - 0.5, -2.6, 3.5, 4.2, 2)
+	_row(SABATS[1][1] + 0.8, SUQ0, -2.6, 3.6, 4.3, 3)
+	_arcade(SUQ0, SUQ1)
+	_row(SUQ1, SABATS[2][0] - 0.5, -2.6, 3.6, 4.0, 4)
+	for sb in SABATS: _sabat(sb[0], sb[1])
+	# الساحة: بيوت أعلى ورا، ومخزنين بأبواب مفتوحة عند الأحمال
+	_row(SQUARE0, GROVE0 - 4.0, -4.6, 3.8, 4.8, 5)
+	for px in [PILE_A, PILE_B]:
+		_bx(Vector3(1.4, 2.2, 0.1), Vector3(px, 1.1, -3.05), _flat(HOLE))   # باب المخزن مفتوح
+		_bx(Vector3(1.9, 0.22, 0.2), Vector3(px, 2.3, -3.0), _flat(WOOD.darkened(0.2)))
+	for px in [124.0, 149.0, 171.0]:
+		_palm(px, -6.4 + randf_range(-0.3, 0.3), randf_range(5.6, 6.8), randf_range(-6, 6))
+	_row(GROVE0 - 4.0, GROVE0, -2.6, 3.5, 4.0, 6)
+	# نخل داخل البلد مع ساقية
+	var x := GROVE0
+	while x < GATE_X - 4.0:
+		_palm(x + randf_range(-0.5, 0.5), randf_range(-4.5, -6.0), randf_range(5.0, 7.5), randf_range(-8, 8))
+		_palm(x + 1.4 + randf_range(-0.5, 0.5), randf_range(-8.0, -11.0), randf_range(6.0, 8.5), randf_range(-8, 8))
+		x += 2.8
+	_channel(GROVE0, GATE_X - 4.0, -2.6)
+	_bx(Vector3(GATE_X - GROVE0, 1.1, 0.4), Vector3((GATE_X + GROVE0) * 0.5, 0.55, -12.5), _mud(MUD_DARK))   # جدار البستان
+	_gate(GATE_X)
+	# برا البوابة: نخل متفرق يقل، وبعدين رمل وكثبان في الضباب
+	for k in 6:
+		_palm(GATE_X + 5.0 + k * 3.2 + randf_range(-1.0, 1.0), randf_range(-4.0, -9.0), randf_range(5.0, 7.0), randf_range(-10, 10))
+	for k in 9:
+		_dune(GATE_X + 8.0 + k * 6.0, randf_range(-8.0, -16.0), randf_range(5.0, 9.0), randf_range(1.0, 2.2))
+	# الصف الثاني: بيوت دورين خلف، يذوبون في الضباب
+	var xs := -12.0; var i := 0
+	var tones := [MUD, GYPSUM, MUD_DARK, MUD, GYPSUM]
+	while xs < GROVE0:
+		var w3 := randf_range(4.5, 7.0)
+		if absf(xs - MOSQUE_X) > 7.0:
+			_house(xs + w3 * 0.5, -13.0, w3, randf_range(5.0, 6.4), 4.0, tones[(i + 1) % tones.size()], false, true)
+		xs += w3 + randf_range(0.3, 2.5); i += 1
+	# بعيد: الكوت (القلعة) بأبراجها، وقبة ومنارة قصر إبراهيم، وغابة نخل الأحساء
+	_bx(Vector3(60.0, 8.0, 2.0), Vector3(95.0, 4.0, -28.0), _mud(MUD_DARK))
+	for tx in [68.0, 84.0, 100.0, 116.0, 124.0]:
 		_tower(tx, -27.5, 2.4, 11.0)
 	var dome := SphereMesh.new(); dome.radius = 4.2; dome.height = 5.2; dome.is_hemisphere = true
-	_piece(dome, Vector3(14.0, 8.0, -31.0), _mud(GYPSUM))
-	_bx(Vector3(9.0, 8.0, 9.0), Vector3(14.0, 4.0, -31.0), _mud(GYPSUM))
+	_piece(dome, Vector3(96.0, 8.0, -31.0), _mud(GYPSUM))
+	_bx(Vector3(9.0, 8.0, 9.0), Vector3(96.0, 4.0, -31.0), _mud(GYPSUM))
 	var mn := CylinderMesh.new(); mn.top_radius = 0.9; mn.bottom_radius = 1.3; mn.height = 17.0; mn.radial_segments = 10
-	_piece(mn, Vector3(21.0, 8.5, -30.0), _mud(GYPSUM))
-	for k in 26:
+	_piece(mn, Vector3(103.0, 8.5, -30.0), _mud(GYPSUM))
+	for k in 70:
 		_palm(-14.0 + k * 3.4 + randf_range(-1.0, 1.0), randf_range(-16.0, -22.0), randf_range(7.0, 10.0), randf_range(-8, 8))
-	for k in 10:
-		_palm(GATE_X + 6.0 + k * 3.0 + randf_range(-1.0, 1.0), randf_range(-5.0, -12.0), randf_range(6.0, 9.0), randf_range(-8, 8))
 	# مقدمة المشهد: ظلال نخل وزوايا بيوت قريبة من الكاميرا
-	for fgx in [3.5, 13.0, 27.5, 47.0, 58.0]:
+	for fgx in [3.5, 27.5, 55.0, 95.0, 131.0, 176.0, 192.0, 200.0, 220.0]:
 		var img: Texture2D = tex("res://art/fg_0.png")
 		var h: float = img.get_height() / 581.0 * 2.6
 		plane("res://art/fg_0.png", "", Vector2(h * img.get_width() / img.get_height(), h), Vector3(fgx, h * 0.5 - 0.08, 5.0), false, Color(1, 1, 1))
@@ -249,42 +415,124 @@ func _tower(x: float, z: float, r: float, h: float) -> void:
 
 # =================== الشخصيات ===================
 
+var npc_speed := {}        # سرعة المشي المقاسة من الحركة نفسها (القدم المرتكزة تثبت على الأرض)
+
 func _npc(key: String, path: String, height: float, x: float, z: float, face: float) -> Node3D:
 	var n: Node3D = load(path).instantiate()
 	add_child(n)
-	n.scale = Vector3.ONE * height
+	var sk: Skeleton3D = n.find_children("*", "Skeleton3D", true, false)[0]
+	var hb := sk.find_bone("Head")
+	var head_y := (sk.global_transform * sk.get_bone_global_rest(hb)).origin.y if hb >= 0 else 0.0
+	n.scale = Vector3.ONE * (height * 0.9 / head_y if head_y > 0.3 else height)
+	if hb >= 0:
+		# التفاتة الراس للبطل لما يمر جنبه
+		var la := LookAtModifier3D.new()
+		la.bone_name = "Head"
+		la.forward_axis = SkeletonModifier3D.BONE_AXIS_PLUS_Z
+		la.primary_rotation_axis = Vector3.AXIS_Y
+		la.use_angle_limitation = true
+		la.symmetry_limitation = true
+		la.primary_limit_angle = deg_to_rad(110.0)
+		la.secondary_limit_angle = deg_to_rad(30.0)
+		la.duration = 0.6
+		la.influence = 0.0
+		sk.add_child(la)
+		npc_look[key] = la
 	n.position = Vector3(x, 0, z)
-	n.rotation_degrees.y = 90.0 * face
 	_toonify(n)
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		for si in (mi as MeshInstance3D).get_surface_override_material_count():
+			var sm = (mi as MeshInstance3D).get_surface_override_material(si)
+			if sm is ShaderMaterial: sm.set_shader_parameter("sat", 0.38)
 	for vi in n.find_children("*", "VisualInstance3D", true, false):
 		(vi as VisualInstance3D).layers = 3
 	var ap: AnimationPlayer = n.find_child("AnimationPlayer", true, false)
 	for an in ap.get_animation_list():
-		ap.get_animation(an).loop_mode = Animation.LOOP_LINEAR
+		if an != "sit": ap.get_animation(an).loop_mode = Animation.LOOP_LINEAR
 	npcs[key] = n
 	npc_walk[key] = 0.0
+	npc_dir[key] = face
+	npc_speed[key] = _measure_walk(key, sk, ap, n.scale.x)
+	n.rotation_degrees.y = _yaw(key, face, true)
 	_npc_anim(key, false)
 	return n
+
+## سرعة المشي من الحركة: القدم اللي على الأرض ترجع لورا بنفس سرعة الجسم لقدّام
+func _measure_walk(key: String, sk: Skeleton3D, ap: AnimationPlayer, sc: float) -> float:
+	var wa := ""
+	for an in ap.get_animation_list():
+		if "walk" in an: wa = an
+	if wa == "": return 1.0
+	var a := ap.get_animation(wa)
+	var foot := -1
+	for i in sk.get_bone_count():
+		var nm := sk.get_bone_name(i)
+		if nm == "L_Foot" or nm.ends_with("L_Foot") or (key.begins_with("camel") and nm.ends_with("_Limb_3")):
+			foot = i; break
+	if foot < 0: return 1.0
+	ap.play(wa)
+	var lo := 1e9; var hi := -1e9
+	for k in 48:
+		ap.seek(a.length * k / 48.0, true)
+		sk.force_update_all_bone_transforms()
+		var o := sk.get_bone_global_pose(foot).origin
+		var f := -o.z if key.begins_with("camel") else o.x   # المحور الأمامي المحلي
+		lo = minf(lo, f); hi = maxf(hi, f)
+	ap.stop()
+	var spd := 2.0 * (hi - lo) * sc / a.length
+	return clampf(spd, 0.4, 2.0)
 
 func _npc_anim(key: String, walking: bool) -> void:
 	var ap: AnimationPlayer = npcs[key].find_child("AnimationPlayer", true, false)
 	var list := ap.get_animation_list()
-	var want := ""
-	for an in list:
-		if walking and "walk" in an: want = an
-		if not walking and "idle" in an: want = an
-	if want == "":
-		want = list[0]
-		ap.play(want)
-		if not walking: ap.pause()   # الذلول ما لها حركة وقوف: تثبت على أول لقطة
+	if key.begins_with("camel"):
+		ap.play(list[0], 0.4)
+		if not walking:
+			ap.seek(camel_rest, true); ap.pause()
 		return
-	ap.play(want, 0.3)
+	if npc_sit.get(key, false) and not walking:
+		ap.play("sit"); ap.seek(ap.get_animation("sit").length - 0.05, true); ap.pause()
+		return
+	var want := "walk" if walking else "idle"
+	if not list.has(want): want = list[0]
+	npc_idle_t[key] = randf_range(2.0, 9.0)   # أول حركة وقوف بوقت عشوائي، عشان ما يتحركون سوا
+	ap.play(want, 0.35)
+	if not walking: ap.seek(randf() * ap.get_animation(want).length)
 
-func _npc_go(key: String, goal: float, spd := 1.05) -> void:
+## لقطة الوقوف للذلول من حركة المشي: الأرجل الأربع أقرب ما يكون تحت الجسم
+func _camel_rest_pose() -> void:
+	var c: Node3D = npcs[camels[0]]
+	var sk: Skeleton3D = c.find_children("*", "Skeleton3D", true, false)[0]
+	var ap: AnimationPlayer = c.find_child("AnimationPlayer", true, false)
+	var an := ap.get_animation(ap.get_animation_list()[0])
+	var feet := []
+	for i in sk.get_bone_count():
+		if sk.get_bone_name(i).ends_with("_Limb_3"): feet.append(i)
+	var best := 1e9
+	for k in 24:
+		var tt := an.length * k / 24.0
+		ap.seek(tt, true)
+		var xs := []
+		var ymax := 0.0
+		for f in feet:
+			var o := sk.get_bone_global_pose(f).origin
+			xs.append(o.z); ymax = maxf(ymax, o.y)
+		var spread: float = absf(xs[0] - xs[1]) + absf(xs[2] - xs[3]) + ymax * 4.0 if xs.size() == 4 else ymax
+		if spread < best: best = spread; camel_rest = tt
+	for ck in camels:
+		var csk: Skeleton3D = npcs[ck].find_children("*", "Skeleton3D", true, false)[0]
+		var hb := csk.find_bone("tripo__Head_0")
+		camel_bones[ck] = [csk, hb, csk.get_bone_pose_rotation(hb) if hb >= 0 else Quaternion(), randf() * 20.0]
+		_npc_anim(ck, false)
+
+func _npc_go(key: String, goal: float, spd := -1.0) -> void:
 	npc_goal[key] = goal
-	npc_walk[key] = spd
-	npcs[key].rotation_degrees.y = 90.0 if goal > npcs[key].position.x else -90.0
+	npc_walk[key] = npc_speed[key] if spd < 0.0 else spd
+	npc_dir[key] = 1.0 if goal > npcs[key].position.x else -1.0
+	var ap: AnimationPlayer = npcs[key].find_child("AnimationPlayer", true, false)
 	_npc_anim(key, true)
+	# الحركة تمشي بنفس نسبة السرعة المطلوبة عشان القدم ما تزحلق
+	ap.speed_scale = npc_walk[key] / npc_speed[key]
 
 func _update_npcs(delta: float) -> void:
 	for k in npcs:
@@ -292,10 +540,67 @@ func _update_npcs(delta: float) -> void:
 		if spd <= 0.0: continue
 		var n: Node3D = npcs[k]
 		var g: float = npc_goal[k]
+		# يبدأ يمشي بعد ما يلف لجهة المشي
+		var target := deg_to_rad(_yaw(k, npc_dir[k], false))
+		if absf(angle_difference(n.rotation.y, target)) > 0.6: continue
 		n.position.x = move_toward(n.position.x, g, spd * delta)
 		if absf(n.position.x - g) < 0.01:
 			npc_walk[k] = 0.0
+			(n.find_child("AnimationPlayer", true, false) as AnimationPlayer).speed_scale = 1.0
 			_npc_anim(k, false)
+	# حياة وهم واقفين: كل واحد يسوي حركة بوقت عشوائي ثم يرجع للوقوف
+	for k in npc_idle_t:
+		var ap: AnimationPlayer = npcs[k].find_child("AnimationPlayer", true, false)
+		# الناس البعيدين عن الكاميرا: نوقف حركتهم (أخف على الجوال)
+		var far := absf(npcs[k].position.x - cam.position.x) > 22.0
+		ap.active = not far
+		if far: continue
+		if npc_walk[k] > 0.0 or npc_sit.get(k, false):
+			if npc_look.has(k) and npc_walk[k] > 0.0: npc_look[k].influence = move_toward(npc_look[k].influence, 0.0, delta * 2.0)
+			if not npc_sit.get(k, false): continue
+		else:
+			npc_idle_t[k] -= delta
+			if npc_idle_t[k] <= 0.0:
+				var alts := []
+				for an in ap.get_animation_list():
+					if an != "idle" and an != "walk" and an != "sit": alts.append(an)
+				if ap.current_animation == "idle" and alts.size() > 0:
+					var a: String = alts[randi() % alts.size()]
+					ap.play(a, 0.6)
+					npc_idle_t[k] = ap.get_animation(a).length - 0.6
+				else:
+					ap.play("idle", 0.6)
+					npc_idle_t[k] = randf_range(5.0, 12.0)
+		# التفاتة للبطل لما يقرب (أقل من ٢٫٥ م)
+		if npc_look.has(k):
+			var la: LookAtModifier3D = npc_look[k]
+			var near := absf(npcs[k].position.x - hero.position.x) < 2.5 and phase != "intro"
+			if near and la.target_node.is_empty(): la.target_node = la.get_path_to(hero_head)
+			la.influence = move_toward(la.influence, 0.8 if near else 0.0, delta * 1.5)
+	# لفّة ناعمة للوجه نحو جهة المشي (أو زاوية الوقوف)
+	for k in npcs:
+		var target := deg_to_rad(_yaw(k, npc_dir[k], npc_walk[k] <= 0.0))
+		npcs[k].rotation.y = lerp_angle(npcs[k].rotation.y, target, 1.0 - exp(-delta * 4.0))
+	# الذلول واقفة: تجتر (راس يتحرك بسرعة خفيفة) ورقبة تتمايل بهدوء، كل وحدة بطورها
+	for ck in camels:
+		if npc_walk[ck] > 0.0 or not camel_bones.has(ck): continue
+		var cb: Array = camel_bones[ck]
+		if cb[1] < 0: continue
+		var ph: float = t + cb[3]
+		var q := Quaternion(Vector3(1, 0, 0), sin(ph * 0.9) * 0.06 + sin(ph * 9.0) * 0.012) * Quaternion(Vector3(0, 1, 0), sin(ph * 0.37) * 0.1)
+		(cb[0] as Skeleton3D).set_bone_pose_rotation(cb[1], cb[2] * q)
+	# حبال القطار: من ذيل كل ذلول لراس اللي وراها
+	for i in ropes.size():
+		# الذلول اللي قدّام ذيلها مربوط بخطام اللي وراها
+		var lead: Node3D = npcs[camels[i + 1]]; var foll: Node3D = npcs[camels[i]]
+		var p0 := lead.global_position + Vector3(-0.95 * npc_dir[camels[i + 1]], 1.15, 0.0)
+		var p1 := foll.global_position + Vector3(1.05 * npc_dir[camels[i]], 1.55, 0.0)
+		var r: MeshInstance3D = ropes[i]
+		var d := p1 - p0
+		if d.length() < 0.05: continue
+		r.global_position = (p0 + p1) * 0.5 - Vector3(0, 0.12, 0)
+		(r.mesh as CylinderMesh).height = d.length()
+		r.global_basis = Basis(Quaternion(Vector3.UP, d.normalized()))
 
 # =================== الأحمال ===================
 
@@ -317,15 +622,35 @@ func _sack() -> Node3D:
 	_piece(t, Vector3(0, 0.58, 0), _mud(Color(0.5, 0.4, 0.26)), Vector3.ZERO, r)
 	return r
 
-const ITEM_DEF := [["qirba", 29.5], ["sack", 31.2], ["qirba", 34.6], ["sack", 35.6]]
-const LOAD_SLOTS := [Vector3(0.0, 0.62, 0.12), Vector3(0.0, 0.62, -0.08), Vector3(0.0, 0.70, 0.02), Vector3(0.0, 0.55, 0.22)]
+func _khurj() -> Node3D:
+	# خُرج: كيسين منسوجين مربوطين بشريط، ينسدح على الشداد
+	var r := Node3D.new()
+	var b := BoxMesh.new(); b.size = Vector3(0.36, 0.42, 0.2)
+	var m := _mud(Color(0.42, 0.2, 0.14))
+	_piece(b, Vector3(-0.24, 0.21, 0), m, Vector3.ZERO, r)
+	_piece(b, Vector3(0.24, 0.21, 0), m, Vector3.ZERO, r)
+	var band := BoxMesh.new(); band.size = Vector3(0.84, 0.06, 0.21)
+	_piece(band, Vector3(0, 0.3, 0), _flat(Color(0.45, 0.36, 0.2)), Vector3.ZERO, r)
+	_piece(band, Vector3(0, 0.12, 0), _flat(Color(0.12, 0.1, 0.1)), Vector3.ZERO, r)
+	return r
+
+## الأحمال: نص عند المخزن الأول ونص عند الثاني (٤ قرب، ٤ أكياس تمر، ٤ خروج)
+const PILE_DEF := [["qirba", "qirba", "sack", "sack", "khurj", "qirba"], ["sack", "khurj", "qirba", "sack", "khurj", "khurj"]]
+## أماكن الأحمال حول السنام بالمتر من أصل الذلول (وجهها شرق): اثنين على الجنب القريب، وواحد فوق ورا السنام
+const LOAD_SLOTS := [Vector3(-0.34, 1.12, 0.30), Vector3(0.20, 1.12, 0.30), Vector3(-0.05, 1.32, -0.26)]
 
 func _spawn_items() -> void:
-	for d in ITEM_DEF:
-		var n: Node3D = _qirba() if d[0] == "qirba" else _sack()
-		add_child(n)
-		n.position = Vector3(d[1], 0.0, -0.45)
-		items.append({"node": n, "kind": d[0], "state": "ground"})
+	for p in 2:
+		var px: float = [PILE_A, PILE_B][p]
+		var defs: Array = PILE_DEF[p]
+		for i in defs.size():
+			var k: String = defs[i]
+			var n: Node3D = _qirba() if k == "qirba" else (_sack() if k == "sack" else _khurj())
+			add_child(n)
+			n.position = Vector3(px - 1.4 + i * 0.56, 0.0, -2.2 + (i % 2) * 0.35)
+			n.rotation_degrees.y = randf_range(-20, 20)
+			items.append({"node": n, "kind": k, "state": "ground"})
+	total_items = items.size()
 
 func near_item():
 	if carried != null: return null
@@ -337,13 +662,19 @@ func near_item():
 		if dd < bd: bd = dd; best = it
 	return best
 
-func near_camel() -> bool:
-	return carried != null and absf(npcs["camel"].position.x - hero.position.x) < 1.7
+## أقرب ذلول فيها مكان للحمل
+func near_camel() -> String:
+	if carried == null: return ""
+	for ck in camels:
+		if camel_load[ck] < LOAD_SLOTS.size() and absf(npcs[ck].position.x - hero.position.x) < 1.7:
+			return ck
+	return ""
 
 func act() -> void:
 	if phase != "load": return
-	if near_camel():
-		_load_on_camel(carried); carried = null
+	var ck := near_camel()
+	if ck != "":
+		_load_on_camel(carried, ck); carried = null
 		return
 	var it = near_item()
 	if it != null:
@@ -351,29 +682,38 @@ func act() -> void:
 		_play_rand("cloth_", 4, -10.0, -6.0)
 		if it["kind"] == "qirba": _sfx_once("water_slosh_0", -8.0)
 
-func _load_on_camel(it) -> void:
+func _load_on_camel(it, ck: String) -> void:
 	var n: Node3D = it["node"]
-	var cam_n: Node3D = npcs["camel"]
-	n.reparent(cam_n, false)
-	n.scale = Vector3.ONE / cam_n.scale.x * 1.0
-	n.position = LOAD_SLOTS[loaded]
-	n.rotation_degrees = Vector3(0, 90, 0)
+	var cam_n: Node3D = npcs[ck]
+	var slot: int = camel_load[ck]
+	n.scale = Vector3.ONE * 0.85
+	n.rotation_degrees = Vector3(0, 90 if it["kind"] == "khurj" else 0, 90 if it["kind"] == "qirba" else 0)
+	# الخُرج ينسدح فوق الشداد (كيس على كل جنب)، والباقي معلّق على الجنب
+	n.global_position = cam_n.global_position + (Vector3(LOAD_SLOTS[slot].x, 1.28, 0.0) if it["kind"] == "khurj" else LOAD_SLOTS[slot])
+	n.reparent(cam_n, true)
+	var rope := CylinderMesh.new(); rope.top_radius = 0.012; rope.bottom_radius = 0.012; rope.height = 0.4; rope.radial_segments = 4
+	var rp := MeshInstance3D.new(); rp.mesh = rope; rp.material_override = _flat(Color(0.35, 0.28, 0.18))
+	cam_n.add_child(rp)
+	rp.global_position = n.global_position + Vector3(0, 0.35, 0)
 	it["state"] = "loaded"
+	camel_load[ck] = slot + 1
 	loaded += 1
 	_sfx_once("sack_drop_%d" % (loaded % 3), -6.0)
 	if it["kind"] == "qirba": _sfx_once("water_slosh_0", -10.0)
-	if loaded >= ITEM_DEF.size():
+	if loaded >= total_items:
 		_set_phase("line")
 	else:
-		_hint("تحمّل %d من %d" % [loaded, ITEM_DEF.size()])
+		_hint("تحمّل %d من %d" % [loaded, total_items])
 
 func _update_carried() -> void:
 	if carried == null: return
 	var n: Node3D = carried["node"]
-	# على الكتف من ورا، عكس جهة الفانوس
-	var sp := _bone_xf("Spine02").origin if skel.find_bone("Spine02") >= 0 else hero.global_position + Vector3(0, 1.35, 0)
-	n.global_position = sp + Vector3(-0.16 * facing, 0.02, -0.08)
-	n.rotation_degrees = Vector3(0, 0 if facing > 0.0 else 180, -35 if carried["kind"] == "qirba" else -15)
+	# على الظهر بين الكتفين، مزاح للخلف عكس جهة المشي
+	var sp := _bone_xf("Spine").origin
+	var lift: float = {"qirba": 0.2, "sack": 0.27, "khurj": 0.22}[carried["kind"]]
+	n.global_position = sp + Vector3(-0.27 * facing, -0.02 - lift * 0.8, 0.02)
+	n.scale = Vector3.ONE * 0.8
+	n.rotation_degrees = Vector3(0, 90 if carried["kind"] == "khurj" else (0 if facing > 0.0 else 180), (-70 if carried["kind"] == "qirba" else -20) * facing)
 
 # =================== الواجهة ===================
 
@@ -447,16 +787,21 @@ func _set_phase(p: String) -> void:
 		"walk_lit":
 			_hint("الفانوس يطفى ويشتعل من نفس الزر")
 			phase = "walk2"
+		"greet":
+			npc_stand.erase("old"); npc_stand.erase("young")
+			_npc_go("old", MEET_X - 1.25)
+			_npc_go("young", MEET_X - 2.5)
 		"load":
-			_hint("احمل القِرب وأكياس التمر للذلول، واحد واحد", 6.0)
+			_hint("احمل القِرب وأكياس التمر والخروج للذلول، واحد واحد", 6.0)
 		"line":
 			hud._b["act"].visible = false
 			_hint("", 0.01)
-			_npc_go("old", PHILBY_X - 1.1, 0.9)
+			_npc_go("old", HEAD_X - 1.25)
 		"depart":
-			for k in ["camel", "philby", "old", "young"]:
-				var off := {"camel": 0.0, "philby": 2.0, "old": -1.5, "young": -3.2}[k] as float
-				_npc_go(k, END_X + 12.0 + off, 0.95)
+			create_tween().tween_property(sub, "modulate:a", 0.0, 0.4)
+			var offs := {"old": 7.0, "philby": 5.5, "camel3": 2.5, "camel2": -1.1, "camel1": -4.7, "camel0": -8.3, "young": -10.8}
+			for k in offs:
+				_npc_go(k, END_X + 22.0 + offs[k], 0.85)
 			_hint("الحق القافلة")
 		"end":
 			hud._b["act"].visible = false
@@ -467,28 +812,64 @@ func _set_phase(p: String) -> void:
 			tw.tween_interval(3.5)
 			tw.tween_callback(func(): if not OS.get_cmdline_args().has("--write-movie"): get_tree().change_scene_to_file("res://main.tscn"))
 
+## الأرض والضباب الأرضي من المشهد الأساسي قصيرة (١٦٠ م): نمدها لطول الفصل
+func _stretch_ground() -> void:
+	for c in get_children():
+		if not (c is MeshInstance3D): continue
+		var m: Mesh = (c as MeshInstance3D).mesh
+		if m is PlaneMesh and (m as PlaneMesh).size.x >= 160.0:
+			var r := 340.0 / (m as PlaneMesh).size.x
+			(m as PlaneMesh).size.x = 340.0; c.position.x = 125.0
+			var mat = (c as MeshInstance3D).material_override
+			if mat is StandardMaterial3D: (mat as StandardMaterial3D).uv1_scale.x *= r
+		elif m is QuadMesh and (m as QuadMesh).size.x >= 160.0:
+			(m as QuadMesh).size.x = 340.0; c.position.x = 125.0
+
 func _ready() -> void:
 	super._ready()
 	controlled = not OS.get_cmdline_user_args().has("--preview")
 	for c in get_children():
 		if c is WorldEnvironment: env = (c as WorldEnvironment).environment
 		if c is DirectionalLight3D and moon_light == null: moon_light = c
+	_stretch_ground()
 	# قبل الفجر: فيلبي طلع من الهفوف في ضباب ثقيل (٧ يناير ١٩٣٢)
 	env.fog_density = 0.035
 	env.fog_light_color = Color(0.17, 0.19, 0.24)
-	# القمر من قدّام يسار، عشان واجهات البيوت على السكة تنضاء
-	moon_light.rotation_degrees = Vector3(-32, -28, 0)
-	moon_light.light_energy = 1.0
+	moon_light.rotation_degrees = Vector3(-58, -22, 0)
+	moon_light.light_energy = 0.6
 	moon_light.light_color = Color(0.52, 0.62, 1.0)
 	moon_light.shadow_bias = 0.08; moon_light.shadow_normal_bias = 2.5
 	cam.rotation_degrees.x = 1.0
 	hero.position.x = 0.5
 	cam.position.x = hero.position.x + 0.9
-	_npc("camel", "res://npc/camel.glb", 2.7, CAMEL_X, -0.6, 1.0)
-	_npc("philby", "res://npc/philby.glb", 1.76, PHILBY_X, -0.3, -1.0)
-	_npc("old", "res://npc/old_guide.glb", 1.70, OLD_X, -0.9, 1.0)
-	_npc("young", "res://npc/young_guide.glb", 1.74, YOUNG_X, -1.0, 1.0)
+	hero_head = Node3D.new(); add_child(hero_head)
+	# القافلة: أربع ذلول مربوطة قطار، وجهها شرق
+	for i in camels.size():
+		_npc(camels[i], "res://npc/camel.glb", randf_range(2.6, 2.8), CAMEL_XS[i], -1.5, 1.0)   # ورا خط البطل عشان ما يمشي داخلها
+		camel_load[camels[i]] = 0
+	_camel_rest_pose()
+	for i in camels.size() - 1:
+		var cm := CylinderMesh.new(); cm.top_radius = 0.015; cm.bottom_radius = 0.015; cm.height = 1.0; cm.radial_segments = 4
+		var rp := MeshInstance3D.new(); rp.mesh = cm; rp.material_override = _flat(Color(0.3, 0.24, 0.16)); add_child(rp)
+		ropes.append(rp)
+	_npc("philby", "res://npc/philby.glb", 1.76, MEET_X, -0.3, -1.0)
+	_npc("old", "res://npc/old_guide.glb", 1.70, SQUARE0 + 1.0, -1.3, -1.0)
+	_npc("young", "res://npc/young_guide.glb", 1.74, SQUARE0 + 2.3, -1.6, -1.0)
+	npc_stand["old"] = 180.0; npc_stand["young"] = -90.0
+	# أهل البلد قبل الفجر: اثنين يتدفّون على النار، وواحد رايح للمسجد، واثنين عند نار ثانية، وحارس عند البوابة
+	var town := [["t_a", "town_elder", 12.9, -2.4, -40.0, true], ["t_b", "town_man", 15.1, -2.4, -140.0, true],
+		["t_c", "town_elder", MOSQUE_X - 3.8, -1.5, -70.0, false],
+		["t_d", "town_man", 99.0, -2.0, -45.0, true], ["t_e", "town_elder", 101.3, -2.0, -125.0, false],
+		["t_f", "town_man", GATE_X - 3.6, -1.1, -90.0, false]]
+	for d in town:
+		npc_sit[d[0]] = d[5]
+		npc_stand[d[0]] = d[4]
+		_npc(d[0], "res://npc/%s.glb" % d[1], randf_range(1.66, 1.74), d[2], d[3], 1.0)
+		if d[5]:   # دكّة طين يقعد عليها (مثل دكاك البيوت الحساوية)
+			var bn := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(0.9, 0.42, 0.7); bn.mesh = bm
+			bn.material_override = _mud(MUD_DARK); bn.position = Vector3(d[2], 0.21, d[3] - 0.12); add_child(bn)
 	_merge_static()
+	for f in FIRES: _fire(f[0], f[1])   # بعد الدمج: النار تتحرك
 	_spawn_items()
 	_build_ui()
 	var tw := create_tween()
@@ -505,27 +886,40 @@ func _update_play(delta: float) -> void:
 	if not controlled: return
 	_hud_buttons()
 	if phase == "intro": move_dir = 0.0
-	# حدود المشي حسب المرحلة
 	limit_x = 1000.0
-	if phase in ["intro", "walk", "dark"] and not lantern_on: limit_x = SABAT0 + 1.2
-	elif phase in ["walk2", "load", "line"]: limit_x = GATE_X - 3.2
+	if phase in ["intro", "walk", "dark"] and not lantern_on: limit_x = SABATS[0][0] + 1.2
+	elif phase in ["walk2", "greet", "load", "line"]: limit_x = HEAD_X + 2.0
 	if hero.position.x >= limit_x and move_dir > 0.0: move_dir = 0.0
 	if hero.position.x <= 0.3 and move_dir < 0.0: move_dir = 0.0
+
+func _sabat_dark(hx: float) -> float:
+	var v := 0.0
+	for sb in SABATS:
+		v = maxf(v, clampf(minf(hx - (sb[0] - 1.0), (sb[1] + 1.0) - hx), 0.0, 1.5) / 1.5)
+	return v
 
 func _process(delta: float) -> void:
 	super._process(delta)
 	phase_t += delta
+	if hero_head: hero_head.global_position = hero.global_position + Vector3(0, 1.55, 0)
 	_update_npcs(delta)
 	_update_carried()
 	var hx := hero.position.x
-	# الظلام تحت الساباط: ضو القمر ما يوصل
-	var inside := clampf(minf(hx - (SABAT0 - 1.0), (SABAT1 + 1.0) - hx), 0.0, 1.5) / 1.5
-	if moon_light: moon_light.light_energy = lerpf(0.95, 0.08, inside)
-	env.ambient_light_energy = lerpf(0.14, 0.03, inside)
-	# كاميرا أبعد وأعلى من مشهد التجربة: تبين السطوح والشُرَف والصف الثاني من البيوت
+	# الظلام تحت السوابيط: ضو القمر ما يوصل
+	var inside := _sabat_dark(hx)
+	# بعد النخل: الضباب يثقل والسما تفتح شوي قبل الفجر
+	var out := clampf((hx - GROVE0) / (END_X - GROVE0), 0.0, 1.0)
+	if moon_light: moon_light.light_energy = lerpf(0.62 - out * 0.2, 0.06, inside)
+	env.ambient_light_energy = lerpf(0.14 + out * 0.1, 0.03, inside)
+	env.fog_density = lerpf(0.035, 0.07, out)
+	env.fog_light_color = Color(0.17, 0.19, 0.24).lerp(Color(0.32, 0.34, 0.38), out)
 	cam.position.y = lerpf(cam.position.y, CAM_Y, 1.0 - exp(-delta * 3.0)) if t > 0.2 else CAM_Y
 	cam.position.z = CAM_Z
-	# الفانوس طافي: لا ضو ولا لهب ولا فحيح
+	# النار ترجف
+	for f in fires:
+		var ph: float = t * 7.0 + f[2]
+		(f[0] as OmniLight3D).light_energy = 1.5 + sin(ph) * 0.18 + sin(ph * 2.7) * 0.12
+		(f[1] as Node3D).scale = Vector3(1.0, 1.0 + sin(ph * 1.9) * 0.12 + sin(ph * 4.3) * 0.06, 1.0)
 	if not lantern_on:
 		lan_light.light_energy = 0.0; hero_light.light_energy = 0.0
 		halo.visible = false; lan_flame.visible = false
@@ -540,26 +934,48 @@ func _process(delta: float) -> void:
 	if not controlled: return
 	match phase:
 		"walk":
-			if hx > SABAT0 - 0.6 and not lantern_on: _set_phase("dark")
+			if hx > SABATS[0][0] - 0.6 and not lantern_on: _set_phase("dark")
 		"walk2":
-			if hx > SABAT1 + 2.5: _set_phase("load")
+			if hx > SQUARE0 - 1.0: _set_phase("greet")
+		"greet":
+			# اللقاء الأول: الدليلين يمشون مع البطل لعبدالله، والشايب يسلّم، وعبدالله يرد
+			var arrived: bool = npc_walk["old"] == 0.0 and absf(npcs["old"].position.x - (MEET_X - 1.25)) < 0.05
+			if arrived and not has_meta("greeted") and hx > MEET_X - 6.0:
+				set_meta("greeted", phase_t)
+				_say(NAME_OLD, GREET_OLD, 2.2)
+			if has_meta("greeted"):
+				var g: float = get_meta("greeted")
+				if phase_t > g + 3.2 and not has_meta("replied"):
+					set_meta("replied", true)
+					_say(NAME_PHILBY, GREET_PHILBY, 2.6)
+				if phase_t > g + 7.0:
+					_npc_go("philby", HEAD_X)
+					_npc_go("old", PILE_A + 3.0)
+					_npc_go("young", PILE_B - 3.0)
+					_set_phase("load")
 		"load":
 			var b = hud._b["act"]
 			var lbl: Label = b.get_child(0)
-			if near_camel(): b.visible = true; lbl.text = "حمّل"
+			if near_camel() != "": b.visible = true; lbl.text = "حمّل"
 			elif near_item() != null: b.visible = true; lbl.text = "احمل"
 			else: b.visible = false
+			# الدليل الشاب يمر على الذلول يتفقدها
+			young_t -= delta
+			if young_t <= 0.0 and npc_walk["young"] == 0.0:
+				young_t = randf_range(14.0, 24.0)
+				_npc_go("young", CAMEL_XS[randi() % CAMEL_XS.size()] + randf_range(-1.6, -1.2))
 		"line":
-			if npc_walk["old"] == 0.0 and phase_t > 1.0 and not has_meta("said"):
-				set_meta("said", true)
-				npcs["old"].rotation_degrees.y = 90.0
-				_say("الدليل الشايب", LINE_OLD, 5.5)
-			if has_meta("said") and phase_t > 9.5: _set_phase("depart")
+			var at: bool = npc_walk["old"] == 0.0 and absf(npcs["old"].position.x - (HEAD_X - 1.25)) < 0.05
+			if at and phase_t > 1.0 and not has_meta("said"):
+				set_meta("said", phase_t)
+				_say(NAME_OLD, LINE_OLD, 5.0)
+			if has_meta("said") and phase_t > float(get_meta("said")) + 8.5: _set_phase("depart")
 		"depart":
-			if hx > GATE_X + 5.0: _set_phase("end")
+			if hx > END_X: _set_phase("end")
 	# الذلول ترغي بين حين وحين (تسجيل حقيقي)
 	camel_t -= delta
 	if camel_t <= 0.0:
 		camel_t = randf_range(14.0, 26.0)
-		if absf(npcs["camel"].position.x - hx) < 14.0:
+		var ck: String = camels[randi() % camels.size()]
+		if absf(npcs[ck].position.x - hx) < 14.0:
 			_sfx_once("camel_%d" % (randi() % 2), -14.0)

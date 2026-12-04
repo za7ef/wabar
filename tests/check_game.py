@@ -5,7 +5,7 @@ err = []
 need = ["game/project.godot", "game/export_presets.cfg", "game/version.yml", "game/whatsnew.md",
         "game/main.tscn", "game/ui/menu.gd", "game/ui/texts.gd", "game/ui/hud.gd",
         "game/scenes/walk3d.tscn", "game/scenes/walk3d.gd", "game/scenes/chapter1.tscn", "game/scenes/chapter1.gd",
-        "game/npc/philby.glb", "game/npc/old_guide.glb", "game/npc/young_guide.glb", "game/npc/camel.glb", "game/fonts/NotoNaskhArabic.ttf", "game/fonts/OFL.txt", "game/tests/device_check.gd",
+        "game/npc/philby.glb", "game/npc/old_guide.glb", "game/npc/young_guide.glb", "game/npc/camel.glb", "game/npc/town_elder.glb", "game/npc/town_man.glb", "game/audio/fire_crackle.wav", "game/fonts/NotoNaskhArabic.ttf", "game/fonts/OFL.txt", "game/tests/device_check.gd",
         "game/audio/wind_bed.wav", "game/art/mid.png"]
 err += ["ملف ناقص: " + p for p in need if not os.path.exists(p)]
 proj = open("game/project.godot", encoding="utf-8").read() if os.path.exists("game/project.godot") else ""
