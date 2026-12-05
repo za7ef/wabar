@@ -865,21 +865,9 @@ func _update_npcs(delta: float) -> void:
 	for ck in camels:
 		if npc_walk[ck] > 0.0 or not camel_bones.has(ck): continue
 		_camel_life(ck, delta)
-	# خطام أول ذلول: بعد التحميل الشاب ماسك طرفه بيده ويقود الصف
+	# خطام أول ذلول: حبل مرخي (منحني لتحت) من خشم الذلول؛ قبل ما يمسكه الشاب طرفه طايح بالأرض
 	if phase in ["depart", "end"] and busy.has("young"):
-		if lead_rope == null:
-			var lm := CylinderMesh.new(); lm.top_radius = 0.015; lm.bottom_radius = 0.015; lm.height = 1.0; lm.radial_segments = 4
-			lead_rope = MeshInstance3D.new(); lead_rope.mesh = lm; lead_rope.material_override = _flat(Color(0.3, 0.24, 0.16)); add_child(lead_rope)
-		var ysk: Skeleton3D = npcs["young"].find_children("*", "Skeleton3D", true, false)[0]
-		var hb := ysk.find_bone("R_Hand")
-		var hp: Vector3 = ysk.global_transform * ysk.get_bone_global_pose(hb).origin
-		var hc: Node3D = npcs["camel3"]
-		var q0 := hc.global_position + Vector3(1.05 * npc_dir["camel3"], 1.55, 0.0)   # نفس نقطة الخطام اللي تربط الحبال
-		var dd := hp - q0
-		if dd.length() > 0.05:
-			lead_rope.global_position = (q0 + hp) * 0.5 - Vector3(0, 0.08, 0)
-			(lead_rope.mesh as CylinderMesh).height = dd.length()
-			lead_rope.global_basis = Basis(Quaternion(Vector3.UP, dd.normalized()))
+		_update_lead_rope()
 	# حبال القطار: من ذيل كل ذلول لراس اللي وراها
 	for i in ropes.size():
 		# الذلول اللي قدّام ذيلها مربوط بخطام اللي وراها
@@ -1144,8 +1132,9 @@ func _update_busy(delta: float) -> void:
 	for k in busy:
 		var bp = busy[k]
 		var on := false
-		if k == "young" and phase in ["depart", "end"]:
-			bp.mode = "lead"; on = true
+		if k == "young" and phase in ["depart", "end"] and lead_state in ["pick", "lead"]:
+			bp.mode = "pickup" if lead_state == "pick" else "lead"
+			on = lead_state == "lead" or absf(angle_difference(npcs[k].rotation.y, deg_to_rad(npc_stand.get(k, 0.0)))) < 0.1
 		elif busy_want.has(k) and npc_walk[k] == 0.0:
 			var bw: Array = busy_want[k]
 			npc_stand[k] = bw[3]
@@ -1162,17 +1151,30 @@ func _update_busy(delta: float) -> void:
 ## التشكيلة مثل النسخة القديمة: البطل بالمسار القدّامي (z 0)، الذلول صف وحد ورا جنب الجدار (z -2.0) مربوطة خشم بذيل،
 ## الشاب قدّامها ماسك الخطام (z -1.25)، والشايب وعبدالله بالمسار الوسطاني (z -0.9) عشان ما أحد يدخل بأحد.
 ## الرقم = كم متر ورا البطل (سالب = قدّامه)
-const FOLLOW := {"young": -2.4, "old": -1.0, "philby": 1.4, "camel3": 0.2, "camel2": 3.8, "camel1": 7.4, "camel0": 11.0}
+const FOLLOW := {"young": -1.9, "old": -1.0, "philby": 1.4, "camel3": 0.2, "camel2": 3.8, "camel1": 7.4, "camel0": 11.0}
 const FOLLOW_Z := {"young": -1.25, "old": -0.9, "philby": -0.9}
 func _follow(_delta: float) -> void:
 	var hx: float = hero.position.x
 	for k in FOLLOW_Z: npc_zgoal[k] = FOLLOW_Z[k]
+	# الشاب يروح لراس أول ذلول، ينحني ويشيل طرف الخطام، وبعدين يقود
+	if lead_state == "":
+		lead_state = "go"; _npc_go("young", npcs["camel3"].position.x + 1.75, speed)
+	elif lead_state == "go" and npc_walk["young"] == 0.0:
+		lead_state = "pick"; lead_t = 1.5
+		npc_stand["young"] = 130.0 if npc_dir["camel3"] > 0.0 else 50.0   # وجهه لراس الذلول
+	elif lead_state == "pick":
+		npc_zgoal["young"] = -1.45
+		if absf(angle_difference(npcs["young"].rotation.y, deg_to_rad(npc_stand.get("young", 0.0)))) < 0.1:
+			lead_t -= _delta
+		if lead_t <= 0.0: lead_state = "lead"; npc_stand.erase("young")
 	for k in FOLLOW:
+		if k == "young" and lead_state != "lead": continue
+		if k.begins_with("camel") and lead_state != "lead": continue
 		var goal: float = hx - FOLLOW[k]
 		# الذلول تمشي ورا الشاب اللي ماسك الخطام، مو ورا البطل: ما تسبقه
 		if k.begins_with("camel"):
 			var ahead: String = "young" if k == "camel3" else camels[camels.find(k) + 1]
-			goal = minf(goal, npcs[ahead].position.x - (2.5 if k == "camel3" else 3.6))
+			goal = minf(goal, npcs[ahead].position.x - (2.1 if k == "camel3" else 3.6))
 		var x: float = npcs[k].position.x
 		if npc_walk[k] > 0.0:
 			if goal > x: npc_goal[k] = goal
@@ -1182,6 +1184,48 @@ func _follow(_delta: float) -> void:
 			(npcs[k].find_child("AnimationPlayer", true, false) as AnimationPlayer).speed_scale = sp / npc_speed[k]
 		elif goal > x + 0.4:
 			_npc_go(k, goal, speed)
+
+var lead_state := ""      # go: يمشي لراس الذلول، pick: ينحني ويشيل طرف الحبل، lead: يقود
+var lead_t := 0.0
+var lead_segs := []
+const LEAD_LEN := 2.6     # طول الخطام المرخي
+
+func _camel_nose(ck: String) -> Vector3:
+	var csk: Skeleton3D = npcs[ck].find_children("*", "Skeleton3D", true, false)[0]
+	var hb := csk.find_bone("tripo__Head_3")
+	if hb < 0: hb = csk.find_bone("tripo__Head_0")
+	return csk.global_transform * csk.get_bone_global_pose(hb).origin + Vector3(0, -0.08, 0)
+
+func _update_lead_rope() -> void:
+	if lead_segs.is_empty():
+		for i in 10:
+			var lm := CylinderMesh.new(); lm.top_radius = 0.013; lm.bottom_radius = 0.013; lm.height = 1.0; lm.radial_segments = 4
+			var mi := MeshInstance3D.new(); mi.mesh = lm; mi.material_override = _flat(Color(0.3, 0.24, 0.16)); add_child(mi)
+			lead_segs.append(mi)
+	var a := _camel_nose("camel3")
+	var b: Vector3
+	if lead_state == "lead" or (lead_state == "pick" and lead_t < 0.7):
+		var ysk: Skeleton3D = npcs["young"].find_children("*", "Skeleton3D", true, false)[0]
+		b = ysk.global_transform * ysk.get_bone_global_pose(ysk.find_bone("R_Hand")).origin
+	else:
+		b = Vector3(a.x + 0.7 * npc_dir["camel3"], 0.02, a.z + 0.25)   # طرفه طايح جنب رجول الذلول
+	var d := a.distance_to(b)
+	var sag := 0.5 * sqrt(maxf(0.0, LEAD_LEN * LEAD_LEN - d * d)) + 0.04
+	var pts := []
+	for i in 11:
+		var t := i / 10.0
+		var p := a.lerp(b, t) - Vector3(0, sag * 4.0 * t * (1.0 - t), 0)
+		p.y = maxf(p.y, 0.02)
+		pts.append(p)
+	for i in 10:
+		var p0: Vector3 = pts[i]; var p1: Vector3 = pts[i + 1]
+		var dd := p1 - p0
+		var mi: MeshInstance3D = lead_segs[i]
+		if dd.length() < 0.002: mi.visible = false; continue
+		mi.visible = true
+		mi.global_position = (p0 + p1) * 0.5
+		(mi.mesh as CylinderMesh).height = dd.length() + 0.01
+		mi.global_basis = Basis(Quaternion(Vector3.UP, dd.normalized()))
 
 func _release(k: String) -> void:
 	npc_stand.erase(k)

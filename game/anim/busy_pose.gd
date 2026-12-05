@@ -8,6 +8,7 @@ var amount := 0.0
 var t := 0.0
 var _b := {}
 var _ok := false
+var _last := ""
 
 func _cal(sk: Skeleton3D) -> void:
 	for n in ["Waist", "Spine01", "Head", "L_Upperarm", "L_Forearm", "L_Hand", "R_Upperarm", "R_Forearm", "R_Hand"]:
@@ -48,7 +49,9 @@ func _arm(sk: Skeleton3D, side: String, target: Vector3, w: float) -> void:
 
 func _process_modification() -> void:
 	var sk := get_skeleton()
-	if sk == null or amount <= 0.001 or mode == "": return
+	if sk == null or mode == "": return
+	if mode != _last: _last = mode; t = 0.0
+	if amount <= 0.001: return
 	if _b.is_empty(): _cal(sk)
 	if not _ok: return
 	var w := smoothstep(0.0, 1.0, amount)
@@ -71,8 +74,15 @@ func _process_modification() -> void:
 			_arm(sk, "R", c + (rs - ls) * 0.18, w)
 			_arm(sk, "L", c + Vector3(0, arm_len * 0.08, 0) + (ls - rs) * 0.18, w)
 		"lead":
-			# ماسك الخطام: اليد اليمين لورا وتحت شوي، والحبل رايح لراس الذلول
-			_arm(sk, "R", rs + Vector3(-arm_len * 0.45, -arm_len * 0.62, -arm_len * 0.25), w)
+			# ماسك الخطام: الذراع نازلة مرتاحة جنبه، ورا شوي، والكوع منثني خفيف (وزن قليل عشان ما تلتوي)
+			_arm(sk, "R", rs + Vector3(-arm_len * 0.12, -arm_len * 0.93, (rs - mid).normalized().z * arm_len * 0.12), w * 0.55)
+		"pickup":
+			# ينحني ويمد يده لتحت يشيل طرف الحبل من الأرض، وبعدين يقوم (منحنى جيبي على مدة اللقطة)
+			var k := sin(clampf(t * 1.6, 0.0, PI))
+			_rot(sk, _b["Waist"], Vector3(0, 0, 1), -deg_to_rad(38.0) * k * w)
+			_rot(sk, _b["Spine01"], Vector3(0, 0, 1), -deg_to_rad(18.0) * k * w)
+			rs = sk.get_bone_global_pose(_b["R_Upperarm"]).origin
+			_arm(sk, "R", rs + Vector3(arm_len * 0.35, -arm_len * 0.95, 0.0), w * k)
 		"halter":
 			var a := t * 4.0
 			var c2 := mid + Vector3(arm_len * 0.75, arm_len * 0.05, 0.0)
