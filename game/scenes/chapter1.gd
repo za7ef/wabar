@@ -812,8 +812,8 @@ func _update_npcs(delta: float) -> void:
 			if npc_idle_t[k] <= 0.0:
 				var alts := []
 				for an in ap.get_animation_list():
-					# الشايب بدون حكّة (تحنيه بشكل غريب)
-					if an != "idle" and an != "walk" and an != "sit" and not (k == "old" and an in ["scratch", "wait"]): alts.append(an)
+					# بدون «حكّة» للكل (ترفع اليد وتنحني لورا مثل تمرين تمدد)، والشايب كمان بدون «انتظار»
+					if an != "idle" and an != "walk" and an != "sit" and an != "scratch" and not (k == "old" and an == "wait"): alts.append(an)
 				if ap.current_animation == "idle" and alts.size() > 0:
 					var a: String = alts[randi() % alts.size()]
 					ap.play(a, 0.6)
