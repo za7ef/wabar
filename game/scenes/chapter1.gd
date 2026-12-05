@@ -807,6 +807,10 @@ func _update_npcs(delta: float) -> void:
 		if npc_walk[k] > 0.0 or npc_sit.get(k, false) or npc_turning.get(k, false):
 			if npc_look.has(k) and npc_walk[k] > 0.0: npc_look[k].influence = move_toward(npc_look[k].influence, 0.0, delta * 2.0)
 			if not npc_sit.get(k, false) and not npc_turning.get(k, false): continue
+		elif has_meta("talking") and absf(npcs[k].position.x - hero.position.x) < 5.0:
+			# وقت السالفة: اللي يسولفون يوقفون الحركات العشوائية ويظلون بوقفة هادية لين تخلص
+			if ap.current_animation != "idle": ap.play("idle", 0.4)
+			npc_idle_t[k] = randf_range(3.0, 7.0)
 		else:
 			npc_idle_t[k] -= delta
 			if npc_idle_t[k] <= 0.0:
